@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.2.0](https://github.com/ScottKirvan/GOMAC/compare/v0.1.0...v0.2.0) (2026-11-28)
+
+
+### Features
+
+* **dashboard:** add a WiFi link to the footer ([07fa1fd](https://github.com/ScottKirvan/GOMAC/commit/07fa1fd1b771d42cc0e345baae7e91590ff509a6))
+* **dashboard:** add client-side location and timezone awareness ([bf8a165](https://github.com/ScottKirvan/GOMAC/commit/bf8a16598ada34359b05463f0be8fd0da7f4e0a6))
+* **dashboard:** add full-height altitude tape to Location card ([d81dd76](https://github.com/ScottKirvan/GOMAC/commit/d81dd7630b9a7af7de875f2e08a26046f532dcc0))
+* **dashboard:** cache last snapshot for offline viewing ([1c10128](https://github.com/ScottKirvan/GOMAC/commit/1c10128b8d9555c9d8af6563d0c17f2b32be5f1d))
+* **dashboard:** convert compass to floating dial, remove position card, rename to Location ([d562935](https://github.com/ScottKirvan/GOMAC/commit/d5629355ec270a6f7f08d8918ace27707ec9e527))
+* **dashboard:** display daylight and header time in van timezone ([94b240d](https://github.com/ScottKirvan/GOMAC/commit/94b240d380add5a921e7bcd562ee642854d97eca))
+* **dashboard:** display Fahrenheit temperature alongside feels-like temp ([45b8bf2](https://github.com/ScottKirvan/GOMAC/commit/45b8bf240aa1ddd8215128ae7c5e9dbd958e596b))
+* **dashboard:** enlarge weather compass and position beside temp and wind ([17d3853](https://github.com/ScottKirvan/GOMAC/commit/17d38538cb95c90a32f1607fde43e92c3800b5cb))
+* **dashboard:** hyperlink location to maps and add heading compass to weather card ([4e2e55e](https://github.com/ScottKirvan/GOMAC/commit/4e2e55e8445839abf0d7cc011d542a9a619ef375))
+* **dashboard:** make the frontend an installable PWA ([c417957](https://github.com/ScottKirvan/GOMAC/commit/c41795724430fa23ed11969aeb21d3a65c6efbd1))
+* **dashboard:** move location above temp and display sun azimuth and inclination ([b7f8456](https://github.com/ScottKirvan/GOMAC/commit/b7f8456f9ece7f8b96eb1a4569d6835e1dadf40d))
+
+
+### Bug Fixes
+
+* add a 7-day cooldown to Dependabot version updates ([35fae1a](https://github.com/ScottKirvan/GOMAC/commit/35fae1ac99e36a6da83c5713f9327a5e44851fd7))
+* add Dependabot config for monthly grouped dependency updates ([8fecfc3](https://github.com/ScottKirvan/GOMAC/commit/8fecfc3654d3aace07cf07f10d6d91a084dbac99))
+* **dashboard:** add a real maskable PWA icon ([2618a67](https://github.com/ScottKirvan/GOMAC/commit/2618a671afe05c6dcef9a657b38f188a275ea4a3))
+* **dashboard:** crop the large PWA icons tighter, less white border ([b38369b](https://github.com/ScottKirvan/GOMAC/commit/b38369bb262318b9d4dd598eba199a30a44b31b7))
+* **dashboard:** declare currentLocation and update asset stamps ([0a6dbbf](https://github.com/ScottKirvan/GOMAC/commit/0a6dbbfcbff916fb45dd57119f7834d5910a42ef))
+* **dashboard:** guard against undefined locationInfo when building maps link ([e2f08fd](https://github.com/ScottKirvan/GOMAC/commit/e2f08fd910df8d8e2b94853bf8cf4c4ded870752))
+* **dashboard:** normalize newlines when computing asset stamps ([a7423c8](https://github.com/ScottKirvan/GOMAC/commit/a7423c844603f9d97ae26a226442503940645549))
+* **dashboard:** revert backend timezone changes ([e4e95c0](https://github.com/ScottKirvan/GOMAC/commit/e4e95c03b2da028248de99b9b2e6fd3c84a45ac9))
+* tighten maskable icon safe-zone fill ([8b5906d](https://github.com/ScottKirvan/GOMAC/commit/8b5906dadd8c7b9926e28723b21e5d376b8b0ee0))
+
 ## [0.1.0](https://github.com/ScottKirvan/GOMAC/compare/v0.0.0...v0.1.0) (2026-11-01)
 
 
