@@ -7,6 +7,13 @@ hero:
   tagline: "TODO: Replace with your project tagline."
   actions:
     - theme: brand
+      text: Open Dashboard
+      link: /dashboard/
+      target: _blank
+    - theme: alt
+      text: Dashboard Architecture
+      link: /dashboard
+    - theme: alt
       text: View on GitHub
       link: https://github.com/ScottKirvan/GOMAC
     - theme: alt
