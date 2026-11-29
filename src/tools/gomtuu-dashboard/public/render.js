@@ -196,7 +196,7 @@ const CONN_GAP_MS = 150_000;
  * Pingd-style ping success sparkline: blue -> violet -> pink horizontal
  * gradient sweep with subtle shaded bands across missing/offline gaps.
  */
-export function buildPingSuccessSvg(history) {
+export function buildPingSuccessSvg(history, gradientId = "connSuccessSweep") {
   const pts = history.filter((s) => s.successPct !== undefined).slice(-96);
   if (pts.length < 2) return undefined;
 
@@ -220,19 +220,19 @@ export function buildPingSuccessSvg(history) {
       gaps.push(`<rect x="${gx.toFixed(1)}" y="2" width="${gw.toFixed(1)}" height="${h - 4}" fill="rgba(148,163,184,0.14)" />`);
       cur = [];
     }
-    cur.push(`${xOf(p.t).toFixed(1)},${yOf(p.successPct).toFixed(1)}`);
+    cur.push(`${xOf(p.t).toFixed(1)},${yOf(pts[i].successPct).toFixed(1)}`);
   }
   if (cur.length >= 2) segments.push(cur.join(" "));
 
   const last = pts[pts.length - 1];
   const polylines = segments
-    .map((points) => `<polyline points="${points}" fill="none" stroke="url(#connSuccessSweep)" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />`)
+    .map((points) => `<polyline points="${points}" fill="none" stroke="url(#${gradientId})" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />`)
     .join("");
 
   return `
     <svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
       <defs>
-        <linearGradient id="connSuccessSweep" x1="0" y1="0" x2="1" y2="0">
+        <linearGradient id="${gradientId}" x1="0" y1="0" x2="1" y2="0">
           <stop offset="0%" stop-color="#3b82f6" />
           <stop offset="50%" stop-color="#8b5cf6" />
           <stop offset="100%" stop-color="#ec4899" />
@@ -304,25 +304,137 @@ export function summarizeConnectivityTargets(targets = {}) {
     .map(([, t]) => t.rttMs);
   const wanRttMs = wanRtts.length > 0 ? wanRtts.reduce((a, b) => a + b, 0) / wanRtts.length : undefined;
   const gw = targets.gateway;
+  const gatewaySuccess = gw?.success;
+  const gatewayRttMs = gatewaySuccess === false ? undefined : gw?.rttMs;
   return {
     wanRttMs,
-    gatewayRttMs: gw?.rttMs,
-    gatewaySuccess: gw?.success,
+    gatewayRttMs,
+    gatewaySuccess,
   };
 }
 
+function wifiSignalBarsHtml(dbm) {
+  if (dbm === undefined || !Number.isFinite(dbm)) return "";
+  const bars = dbm >= -60 ? 4 : dbm >= -70 ? 3 : dbm >= -80 ? 2 : 1;
+  const quality = bars === 4 ? "good" : bars >= 2 ? "warn" : "crit";
+  const rects = [1, 2, 3, 4]
+    .map((n) => `<i class="${n <= bars ? "on" : ""}" style="height:${n * 3}px"></i>`)
+    .join("");
+  return `<span class="conn-sig ${quality}" title="WiFi signal: ${Math.round(dbm)} dBm"><span class="conn-sig-bars">${rects}</span>${Math.round(dbm)} dBm</span>`;
+}
+
 /**
- * Formats the WiFi AP / SSID pill hyperlinked to Cockpit's WiFi page.
- * Displays the active SSID if provided by the server, falling back to "WiFi".
+ * Formats the WiFi AP / SSID row for private (tailnet/local) views, omitting
+ * private infrastructure links on the public snapshot.
  */
-export function connectivityWifiHtml(connectivity) {
+export function connectivityWifiHtml(connectivity, { wifiUrl, isPublic = false } = {}) {
+  if (isPublic) return "";
   const rawSsid = connectivity?.ssid ?? connectivity?.wifiSsid;
   const ssid = typeof rawSsid === "string" && rawSsid.trim() ? rawSsid.trim() : undefined;
   const label = ssid ? escapeHtml(ssid) : "WiFi";
-  const title = ssid
-    ? `Connected AP: ${escapeHtml(ssid)} — manage WiFi in Cockpit (Tailscale only)`
-    : "Pick a WiFi network in Cockpit (Tailscale only)";
-  return `<a class="conn-wifi-pill" href="https://theflea:9090/wifi" target="_blank" rel="noopener noreferrer" title="${title}">${label} ↗</a>`;
+  const link = wifiUrl
+    ? `<a class="conn-wifi-pill" href="${escapeHtml(wifiUrl)}" target="_blank" rel="noopener noreferrer" title="${ssid ? `Connected AP: ${escapeHtml(ssid)} — manage WiFi in Cockpit` : "Manage WiFi in Cockpit"}">${label} ↗</a>`
+    : `<span class="conn-wifi-label">${label}</span>`;
+  const sig = wifiSignalBarsHtml(connectivity?.signalDbm);
+  const ap = connectivity?.apClients !== undefined
+    ? `<span class="conn-ap-pill" title="Clients connected to TheFlea's hotspot">${connectivity.apClients} on hotspot</span>`
+    : "";
+  return `<span class="conn-wifi-group">${link}${sig}${ap}</span>`;
+}
+
+function formatDataMb(mb) {
+  if (mb === undefined || !Number.isFinite(mb)) return "—";
+  if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
+  return `${Math.round(mb)} MB`;
+}
+
+/**
+ * Renders the Starlink dish telemetry block inside the Connectivity card.
+ */
+export function starlinkSectionHtml(starlink, flows) {
+  const powerW = flows?.starlinkW;
+  const hasStarlink = starlink && (starlink.state !== undefined || starlink.available !== undefined || starlink.latencyMs !== undefined || starlink.history?.length > 0);
+  if (!hasStarlink && !(powerW !== undefined && powerW > 0)) return "";
+
+  const state = starlink?.state;
+  const stateCls = !state
+    ? (starlink?.available === false ? "crit" : "good")
+    : state === "CONNECTED"
+      ? "good"
+      : "warn";
+  const stateLabel = state ?? (starlink?.available === false ? "OFFLINE" : "ONLINE");
+  const watts = powerW !== undefined && powerW > 0 ? ` · ${Math.round(powerW)}W` : "";
+
+  const warnings = [];
+  if (starlink?.heating) warnings.push(`<span class="status-pill warn"><span class="dot"></span>HEATING</span>`);
+  if (starlink?.updateRebootReady) warnings.push(`<span class="status-pill warn"><span class="dot"></span>REBOOT READY</span>`);
+  if (starlink?.currentlyObstructed) warnings.push(`<span class="status-pill warn"><span class="dot"></span>OBSTRUCTED</span>`);
+  if (Array.isArray(starlink?.alerts)) {
+    for (const alert of starlink.alerts) {
+      warnings.push(`<span class="status-pill crit"><span class="dot"></span>${escapeHtml(alert)}</span>`);
+    }
+  }
+
+  const history = starlink?.history ?? [];
+  const dropSvg = buildPingSuccessSvg(
+    history.map((s) => ({ t: s.t, successPct: s.pingDropPct !== undefined ? Math.max(0, 100 - s.pingDropPct) : undefined })),
+    "starlinkSuccessSweep",
+  );
+  const latChart = buildLatencyChart(
+    history.map((s) => ({ t: s.t, avgRttMs: s.latencyMs })),
+  );
+
+  const dropPct = starlink?.pingDropPct;
+  const dishOkLabel = dropPct !== undefined ? `${Math.max(0, 100 - dropPct).toFixed(0)}%` : "—";
+  const dishLatLabel = starlink?.latencyMs !== undefined ? `${Math.round(starlink.latencyMs)}ms` : "—";
+  const dishRange = latChart ? `${Math.round(latChart.minMs)}–${Math.round(latChart.maxMs)}ms` : "";
+
+  const metrics = [];
+  if (starlink?.downlinkMbps !== undefined || starlink?.uplinkMbps !== undefined) {
+    const dl = starlink.downlinkMbps !== undefined ? starlink.downlinkMbps.toFixed(0) : "—";
+    const ul = starlink.uplinkMbps !== undefined ? starlink.uplinkMbps.toFixed(0) : "—";
+    metrics.push(`↓${dl} / ↑${ul} Mbps`);
+  }
+  if (starlink?.obstructedPct !== undefined) {
+    metrics.push(`obs ${starlink.obstructedPct.toFixed(1)}%`);
+  }
+  if (starlink?.downloadTodayMb !== undefined || starlink?.uploadTodayMb !== undefined) {
+    metrics.push(`today ↓${formatDataMb(starlink.downloadTodayMb)} / ↑${formatDataMb(starlink.uploadTodayMb)}`);
+  }
+
+  const chartsHtml = (dropSvg || latChart || starlink?.latencyMs !== undefined || dropPct !== undefined)
+    ? `
+      <div class="conn-charts">
+        <div class="conn-mini-card">
+          <div class="conn-mini-head">
+            <span class="conn-mini-title">Dish Link</span>
+            <span class="conn-mini-val">${dishOkLabel}</span>
+          </div>
+          ${dropPct !== undefined ? `<div class="conn-mini-sub">${dropPct.toFixed(0)}% drop</div>` : ""}
+          ${dropSvg ?? ""}
+        </div>
+        <div class="conn-mini-card">
+          <div class="conn-mini-head">
+            <span class="conn-mini-title">Dish RTT</span>
+            <span class="conn-mini-val">${dishLatLabel}</span>
+          </div>
+          ${dishRange ? `<div class="conn-mini-sub">${dishRange}</div>` : ""}
+          ${latChart?.svg ?? ""}
+        </div>
+      </div>
+    `
+    : "";
+
+  return `
+    <div class="conn-starlink">
+      <div class="conn-starlink-head">
+        <span class="status-pill ${stateCls}"><span class="dot"></span>Starlink · ${escapeHtml(stateLabel)}${watts}</span>
+        ${warnings.join("")}
+      </div>
+      ${chartsHtml}
+      ${metrics.length > 0 ? `<div class="conn-starlink-stats mono">${metrics.join(" · ")}</div>` : ""}
+    </div>
+  `;
 }
 
 /**

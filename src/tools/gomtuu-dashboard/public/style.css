@@ -226,8 +226,22 @@ header {
   text-decoration: none; border-bottom: 1px dotted var(--ink-mute);
 }
 .conn-wifi-pill:hover { color: var(--connectivity); border-bottom-color: var(--connectivity); }
-.status-pill.starlink { color: var(--solar); }
-.status-pill.starlink .dot { background: var(--solar); }
+.conn-wifi-group { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.conn-wifi-label { font-size: 0.82rem; font-weight: 600; color: var(--ink); }
+.conn-sig { display: inline-flex; align-items: baseline; gap: 4px; font-size: 0.66rem; font-family: "IBM Plex Mono", monospace; color: var(--ink-mute); }
+.conn-sig-bars { display: inline-flex; align-items: flex-end; gap: 1.5px; height: 12px; }
+.conn-sig-bars i { width: 2.5px; background: rgba(255,255,255,0.16); border-radius: 1px; display: block; }
+.conn-sig.good .conn-sig-bars i.on { background: var(--good); }
+.conn-sig.warn .conn-sig-bars i.on { background: var(--warn); }
+.conn-sig.crit .conn-sig-bars i.on { background: var(--crit); }
+.conn-ap-pill {
+  font-size: 0.64rem; font-family: "IBM Plex Mono", monospace; color: var(--ink-dim);
+  background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08);
+  padding: 1px 6px; border-radius: 3px;
+}
+.conn-starlink { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.05); display: flex; flex-direction: column; gap: 6px; }
+.conn-starlink-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.conn-starlink-stats { font-size: 0.66rem; color: var(--ink-mute); }
 .status-pill.stale { opacity: 0.55; }
 
 .status-pill { display: inline-flex; align-items: center; gap: 5px; font-size: 0.68rem; font-weight: 600; }

@@ -74,11 +74,15 @@ describe("redactPositionForPublic", () => {
     expect(result.serverTime).toBe(original.serverTime);
   });
 
-  it("strips connectivity.ssid from the public snapshot", () => {
+  it("strips connectivity ssid, signalDbm, and apClients from the public snapshot", () => {
     const original = fixtureSnapshot();
     original.connectivity.ssid = "Campground-Guest-WiFi";
+    original.connectivity.signalDbm = -53;
+    original.connectivity.apClients = 1;
     const result = redactPositionForPublic(original);
     expect(result.connectivity.ssid).toBeUndefined();
+    expect(result.connectivity.signalDbm).toBeUndefined();
+    expect(result.connectivity.apClients).toBeUndefined();
     expect(original.connectivity.ssid).toBe("Campground-Guest-WiFi");
   });
 

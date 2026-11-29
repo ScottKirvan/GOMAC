@@ -147,6 +147,8 @@ export interface PingTargetState {
 export interface ConnectivityState {
   targets: Record<string, PingTargetState>;
   ssid?: string;
+  signalDbm?: number;
+  apClients?: number;
 }
 
 export interface ConnectivitySummary {
@@ -158,6 +160,36 @@ export interface ConnectivitySample {
   t: number;
   successPct?: number;
   avgRttMs?: number;
+}
+
+export interface StarlinkSample {
+  t: number;
+  latencyMs?: number;
+  pingDropPct?: number;
+}
+
+export interface StarlinkTelemetry {
+  available?: boolean;
+  state?: string;
+  latencyMs?: number;
+  pingDropPct?: number;
+  downlinkMbps?: number;
+  uplinkMbps?: number;
+  obstructedPct?: number;
+  currentlyObstructed?: boolean;
+  alerts?: string[];
+  heating?: boolean;
+  updateState?: string;
+  updateRebootReady?: boolean;
+  downloadTodayMb?: number;
+  uploadTodayMb?: number;
+  energyTodayWh?: number;
+  uptimeS?: number;
+  gpsReady?: boolean;
+  gpsSats?: number;
+  softwareVersion?: string;
+  hardwareVersion?: string;
+  history: StarlinkSample[];
 }
 
 export interface DashboardSnapshot {
@@ -177,7 +209,10 @@ export interface DashboardSnapshot {
     summary: ConnectivitySummary;
     history: ConnectivitySample[];
     ssid?: string;
+    signalDbm?: number;
+    apClients?: number;
   };
+  starlink?: StarlinkTelemetry;
   serverTime: number;
 }
 

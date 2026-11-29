@@ -51,16 +51,17 @@ export function handleConnectivityMessage(
     return;
   }
   const { target, metric } = parsed;
-  if (target === "wifi" && metric === "ssid") {
-    state.ssid = payload.trim() || undefined;
-    return;
-  }
   const targetState = (state.targets[target] ??= {});
 
   if (metric === "rtt_ms") {
-    const rtt = Number(payload);
-    if (Number.isFinite(rtt)) {
-      targetState.rttMs = rtt;
+    const trimmed = payload.trim();
+    if (trimmed === "") {
+      targetState.rttMs = undefined;
+    } else {
+      const rtt = Number(trimmed);
+      if (Number.isFinite(rtt)) {
+        targetState.rttMs = rtt;
+      }
     }
   } else if (metric === "success") {
     targetState.success = parseSuccess(payload);
@@ -71,18 +72,47 @@ export function handleConnectivityMessage(
   targetState.updatedAt = now;
 }
 
+/**
+ * Handles `network/#` retained topics published by ping-monitor:
+ * - `network/wifi/ssid` -> active default-route WiFi SSID
+ * - `network/wifi/signal_dbm` -> signal strength in dBm
+ * - `network/ap/clients` -> connected clients on TheFlea's hotspot
+ * An empty payload clears the corresponding field.
+ */
+export function handleNetworkMessage(state: ConnectivityState, topic: string, payload: string): void {
+  const trimmed = payload.trim();
+  const num = trimmed === "" ? undefined : Number(trimmed);
+  const finiteNum = num !== undefined && Number.isFinite(num) ? num : undefined;
+
+  switch (topic) {
+    case "network/wifi/ssid":
+      state.ssid = trimmed || undefined;
+      break;
+    case "network/wifi/signal_dbm":
+      state.signalDbm = finiteNum;
+      break;
+    case "network/ap/clients":
+      state.apClients = finiteNum !== undefined ? Math.round(finiteNum) : undefined;
+      break;
+  }
+}
+
 export function summarizeConnectivity(state: ConnectivityState): ConnectivitySummary {
-  const targets = Object.values(state.targets);
-  const known = targets.filter((t) => t.success !== undefined);
+  const entries = Object.entries(state.targets);
+  const known = entries.filter(([, t]) => t.success !== undefined);
   if (known.length === 0) {
     return {};
   }
 
-  const successCount = known.filter((t) => t.success).length;
+  const successCount = known.filter(([, t]) => t.success).length;
   const successPct = (successCount / known.length) * 100;
 
-  const rtts = known.filter((t) => t.success && t.rttMs !== undefined).map((t) => t.rttMs as number);
-  const avgRttMs = rtts.length > 0 ? rtts.reduce((a, b) => a + b, 0) / rtts.length : undefined;
+  // WAN latency excludes the local gateway (~1-2ms) so it doesn't pull down
+  // the WAN average and history range.
+  const wanRtts = known
+    .filter(([name, t]) => name !== "gateway" && t.success && t.rttMs !== undefined)
+    .map(([, t]) => t.rttMs as number);
+  const avgRttMs = wanRtts.length > 0 ? wanRtts.reduce((a, b) => a + b, 0) / wanRtts.length : undefined;
 
   return { successPct, avgRttMs };
 }

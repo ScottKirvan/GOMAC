@@ -22,3 +22,4 @@
 // connection through the actual public relay IP via `curl --resolve`).
 window.GOMAC_API_BASE_PRIVATE = window.GOMAC_API_BASE_PRIVATE || "https://theflea.tail6388a4.ts.net:8091";
 window.GOMAC_API_BASE_PUBLIC = window.GOMAC_API_BASE_PUBLIC || "https://theflea.tail6388a4.ts.net:8443";
+window.GOMAC_WIFI_URL = window.GOMAC_WIFI_URL || "https://theflea:9090/wifi";
