@@ -658,6 +658,14 @@ describe("index.html card layout", () => {
     expect(html).not.toContain("positionBody");
     expect(html).not.toContain("positionMeta");
   });
+
+  it("includes hamburger menu with links to Docs and GitHub", () => {
+    const html = readFileSync(join(__dirname, "../public/index.html"), "utf8");
+    expect(html).toContain('id="menuToggle"');
+    expect(html).toContain('id="navDropdown"');
+    expect(html).toContain('href="https://www.scottkirvan.com/GOMAC/"');
+    expect(html).toContain('href="https://github.com/ScottKirvan/GOMAC"');
+  });
 });
 
 describe("buildAltitudeTapeSvg", () => {

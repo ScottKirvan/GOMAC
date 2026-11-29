@@ -888,4 +888,29 @@ async function start() {
   });
 }
 
+function setupNavMenu() {
+  const toggle = document.getElementById("menuToggle");
+  const dropdown = document.getElementById("navDropdown");
+  if (!toggle || !dropdown) return;
+
+  const setOpen = (open) => {
+    dropdown.hidden = !open;
+    toggle.setAttribute("aria-expanded", String(open));
+  };
+
+  toggle.addEventListener("click", (event) => {
+    event.stopPropagation();
+    setOpen(dropdown.hidden);
+  });
+
+  dropdown.addEventListener("click", () => setOpen(false));
+  document.addEventListener("click", (event) => {
+    if (!dropdown.hidden && !event.target.closest?.(".nav-menu")) setOpen(false);
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !dropdown.hidden) setOpen(false);
+  });
+}
+
+setupNavMenu();
 start();

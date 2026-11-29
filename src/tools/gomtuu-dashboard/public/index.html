@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" />
-<link rel="stylesheet" href="style.css?v=3516ff501e" />
+<link rel="stylesheet" href="style.css?v=ebb556eba8" />
 <link rel="manifest" href="manifest.webmanifest" />
 <meta name="theme-color" content="#0a0c0d" />
 <link rel="icon" type="image/png" sizes="16x16" href="img/icons/favicon-16.png" />
@@ -26,6 +26,15 @@
         <span id="netLock" class="net-lock" hidden></span>
         <span id="connState" class="badge">connecting&hellip;</span>
         <span id="serverTime" class="mono">&mdash;</span>
+        <div class="nav-menu">
+          <button id="menuToggle" class="menu-btn" type="button" aria-expanded="false" aria-controls="navDropdown" aria-label="Menu">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6" /><line x1="4" y1="12" x2="20" y2="12" /><line x1="4" y1="18" x2="20" y2="18" /></svg>
+          </button>
+          <nav id="navDropdown" class="menu-dropdown" hidden aria-label="Dashboard links">
+            <a href="https://www.scottkirvan.com/GOMAC/" target="_blank" rel="noopener noreferrer">Docs</a>
+            <a href="https://github.com/ScottKirvan/GOMAC" target="_blank" rel="noopener noreferrer">GitHub</a>
+          </nav>
+        </div>
       </div>
     </header>
 
@@ -167,17 +176,17 @@
   <script type="importmap">
   {
     "imports": {
-      "./app.js": "./app.js?v=884186465d",
-      "./color.js": "./color.js?v=882accb0d1",
+      "./app.js": "./app.js?v=e0832f5fef",
+      "./color.js": "./color.js?v=b9120594e9",
       "./location.js": "./location.js?v=da5d383d9a",
-      "./render.js": "./render.js?v=d0a3e1494f",
+      "./render.js": "./render.js?v=98c917d7ff",
       "./snapshotCache.js": "./snapshotCache.js?v=6994402371",
-      "./sw.js": "./sw.js?v=4a056bca78"
+      "./sw.js": "./sw.js?v=49607eb185"
     }
   }
   </script>
-  <script src="config.js?v=c74d642aec"></script>
-  <script type="module" src="app.js?v=884186465d"></script>
+  <script src="config.js?v=05a58d0efe"></script>
+  <script type="module" src="app.js?v=e0832f5fef"></script>
   <script>
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => navigator.serviceWorker.register("sw.js"));
