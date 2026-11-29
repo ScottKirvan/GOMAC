@@ -757,28 +757,40 @@ describe("connectivity helpers", () => {
   it("renders Starlink dish state, warnings, and metrics", () => {
     const html = starlinkSectionHtml(
       {
+        available: true,
         state: "NO_DOWNLINK",
         latencyMs: 52,
         pingDropPct: 30,
-        downlinkMbps: 85,
-        uplinkMbps: 12,
+        downlinkMbps: 0.21,
+        uplinkMbps: 0.12,
         obstructedPct: 2.4,
         heating: true,
-        alerts: ["thermal_throttle"],
+        alerts: ["is_heating", "thermal_throttle"],
         downloadTodayMb: 2048,
         uploadTodayMb: 512,
         history: [
           { t: 1_700_000_000_000, latencyMs: 40, pingDropPct: 0 },
-          { t: 1_700_000_060_000, latencyMs: 52, pingDropPct: 30 },
+          { t: 1_700_000_300_000, latencyMs: 52, pingDropPct: 30 },
         ],
       },
       { starlinkW: 65 },
     );
     expect(html).toContain("Starlink · NO_DOWNLINK · 65W");
     expect(html).toContain("HEATING");
-    expect(html).toContain("thermal_throttle");
-    expect(html).toContain("↓85 / ↑12 Mbps");
+    expect(html).not.toContain("is_heating");
+    expect(html).toContain('<span class="status-pill warn"><span class="dot"></span>thermal_throttle</span>');
+    expect(html).toContain("↓0.2 / ↑0.1 Mbps");
     expect(html).toContain("2.0 GB");
     expect(html).toContain('id="starlinkSuccessSweep"');
+    // Steady/change-only dish history should not shade gaps as outages
+    expect(html).not.toContain("<rect ");
+
+    const offlineHtml = starlinkSectionHtml(
+      { available: false, state: "CONNECTED", latencyMs: 40, downlinkMbps: 100, history: [] },
+      { starlinkW: 40 },
+    );
+    expect(offlineHtml).toContain("Starlink · OFFLINE");
+    expect(offlineHtml).not.toContain("CONNECTED");
+    expect(offlineHtml).not.toContain("Mbps");
   });
 });
