@@ -500,26 +500,26 @@ function renderConnectivity(connectivity, flows, serverTime) {
     .join("");
 
   body.innerHTML = `
+    <div class="conn-top-row">${wifiHtml}${starlinkHtml}</div>
     ${cells ? `<div class="conn-strip">${cells}</div>${stripLabels}` : `<div class="empty-state">collecting history…</div>`}
     <div class="conn-charts">
       <div class="conn-mini-card">
         <div class="conn-mini-head">
-          <span class="conn-mini-title">Ping Success</span>
+          <span class="conn-mini-title">Success</span>
           <span class="conn-mini-val">${summary.successPct !== undefined ? `${summary.successPct.toFixed(0)}%` : "—"}</span>
         </div>
-        <div class="conn-mini-sub">uptime window</div>
         ${successSvg ?? ""}
       </div>
       <div class="conn-mini-card">
         <div class="conn-mini-head">
-          <span class="conn-mini-title">Latency (WAN)</span>
+          <span class="conn-mini-title">WAN</span>
           <span class="conn-mini-val">${wanLabel}</span>
         </div>
         <div class="conn-mini-sub">GW ${gwLabel}${rangeLabel}</div>
         ${latency?.svg ?? ""}
       </div>
     </div>
-    <div class="conn-targets">${wifiHtml}${starlinkHtml}${targetPills}</div>
+    <div class="conn-targets">${targetPills}</div>
   `;
 }
 
