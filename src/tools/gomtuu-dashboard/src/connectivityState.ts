@@ -51,6 +51,10 @@ export function handleConnectivityMessage(
     return;
   }
   const { target, metric } = parsed;
+  if (target === "wifi" && metric === "ssid") {
+    state.ssid = payload.trim() || undefined;
+    return;
+  }
   const targetState = (state.targets[target] ??= {});
 
   if (metric === "rtt_ms") {

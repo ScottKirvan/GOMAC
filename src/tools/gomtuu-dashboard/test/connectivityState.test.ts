@@ -53,4 +53,14 @@ describe("handleConnectivityMessage + summarizeConnectivity", () => {
     handleConnectivityMessage(state, "not-ping-monitor/8.8.8.8/success", "true");
     expect(state.targets).toEqual({});
   });
+
+  it("records WiFi SSID without adding wifi as a ping target", () => {
+    const state = createConnectivityState();
+    handleConnectivityMessage(state, "ping-monitor/wifi/ssid", "Gomtuu-Starlink\n");
+    expect(state.ssid).toBe("Gomtuu-Starlink");
+    expect(state.targets).toEqual({});
+
+    handleConnectivityMessage(state, "ping-monitor/wifi/ssid", "   ");
+    expect(state.ssid).toBeUndefined();
+  });
 });

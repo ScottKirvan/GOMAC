@@ -146,6 +146,7 @@ export interface PingTargetState {
 
 export interface ConnectivityState {
   targets: Record<string, PingTargetState>;
+  ssid?: string;
 }
 
 export interface ConnectivitySummary {
@@ -175,6 +176,7 @@ export interface DashboardSnapshot {
     targets: Record<string, PingTargetState>;
     summary: ConnectivitySummary;
     history: ConnectivitySample[];
+    ssid?: string;
   };
   serverTime: number;
 }
