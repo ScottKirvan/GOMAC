@@ -1,5 +1,5 @@
 import mqtt, { type MqttClient } from "mqtt";
-import { handleConnectivityMessage, summarizeConnectivity } from "./connectivityState.js";
+import { handleConnectivityMessage, handleNetworkMessage, summarizeConnectivity } from "./connectivityState.js";
 import { recordConnectivitySample } from "./connectivityHistory.js";
 import type { DashboardConfig } from "./config.js";
 import { currentEnergyFlows, type DashboardStores } from "./dashboardState.js";
@@ -77,8 +77,8 @@ export function connectMqtt(
       `${config.mqtt.pandoraTopicPrefix}/#`,
       `${config.mqtt.positionTopicPrefix}/#`,
       config.mqtt.connectivityTopicFilter,
-      "starlink/power_w",
-      "starlink/availability",
+      config.mqtt.networkTopicFilter,
+      "starlink/#",
     ];
     // One log line per connection, so a reconnect costs one line, not five.
     client.subscribe(topics, { qos: 0 }, (err) => {
@@ -121,6 +121,12 @@ export function connectMqtt(
 
     if (topic.startsWith("starlink/")) {
       handleStarlinkMessage(stores.starlink, topic, payload);
+      onUpdate();
+      return;
+    }
+
+    if (topic.startsWith("network/")) {
+      handleNetworkMessage(stores.connectivity, topic, payload);
       onUpdate();
       return;
     }

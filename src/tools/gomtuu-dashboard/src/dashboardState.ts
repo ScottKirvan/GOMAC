@@ -6,7 +6,7 @@ import { createPowerHistory, type PowerHistory } from "./history.js";
 import { createNowPlayingState } from "./pandoraState.js";
 import { coarsenPosition, createPositionState } from "./positionState.js";
 import { createSolarPeakStore, summarizeSolarPeak, type SolarPeakStore } from "./solarPeak.js";
-import { createStarlinkStore, summarizeStarlink, type StarlinkStore } from "./starlinkState.js";
+import { createStarlinkStore, starlinkTelemetry, summarizeStarlink, type StarlinkStore } from "./starlinkState.js";
 import type { ConnectivityState, DashboardSnapshot, EnergyFlows, NowPlayingState, PositionState, WeatherState } from "./types.js";
 import { createVictronStore, summarizePower, type VictronStore } from "./victronState.js";
 
@@ -64,7 +64,10 @@ export function buildSnapshot(stores: DashboardStores, now: number = Date.now())
       summary: connectivitySummary,
       history: stores.connectivityHistory.samples,
       ...(stores.connectivity.ssid ? { ssid: stores.connectivity.ssid } : {}),
+      ...(stores.connectivity.signalDbm !== undefined ? { signalDbm: stores.connectivity.signalDbm } : {}),
+      ...(stores.connectivity.apClients !== undefined ? { apClients: stores.connectivity.apClients } : {}),
     },
+    ...(starlinkTelemetry(stores.starlink) ? { starlink: starlinkTelemetry(stores.starlink) } : {}),
     serverTime: now,
   };
 }
@@ -81,7 +84,7 @@ export function buildSnapshot(stores: DashboardStores, now: number = Date.now())
  */
 export function redactPositionForPublic(snapshot: DashboardSnapshot): DashboardSnapshot {
   const { sourceLatitude, sourceLongitude, ...weatherWithoutSource } = snapshot.weather;
-  const { ssid: _ssid, ...connectivityWithoutSsid } = snapshot.connectivity;
+  const { ssid: _ssid, signalDbm: _sig, apClients: _ap, ...connectivityWithoutSsid } = snapshot.connectivity;
   return {
     ...snapshot,
     position: coarsenPosition(snapshot.position),

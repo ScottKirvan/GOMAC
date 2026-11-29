@@ -12,6 +12,7 @@ export interface DashboardConfig {
     pandoraTopicPrefix: string;
     positionTopicPrefix: string;
     connectivityTopicFilter: string;
+    networkTopicFilter: string;
   };
   http: {
     port: number;
@@ -51,6 +52,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): DashboardConfi
       pandoraTopicPrefix: env.PANDORA_TOPIC_PREFIX ?? "gomac/pandora/state",
       positionTopicPrefix: env.POSITION_TOPIC_PREFIX ?? "gps/phone",
       connectivityTopicFilter: env.CONNECTIVITY_TOPIC_FILTER ?? "ping-monitor/#",
+      networkTopicFilter: env.NETWORK_TOPIC_FILTER ?? "network/#",
     },
     http: {
       // 127.0.0.1 rather than all interfaces: this is also what Tailscale

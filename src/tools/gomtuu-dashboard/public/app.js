@@ -11,6 +11,7 @@ import {
   buildLatencyChart,
   summarizeConnectivityTargets,
   connectivityWifiHtml,
+  starlinkSectionHtml,
   currentDirection,
   weatherIcon,
   forecastDayLabel,
@@ -440,7 +441,7 @@ function renderNowPlaying(np) {
   `;
 }
 
-function renderConnectivity(connectivity, flows, serverTime) {
+function renderConnectivity(connectivity, flows, serverTime, starlink, isPublic) {
   const body = document.getElementById("connectivityBody");
   const { targets, summary, history } = connectivity;
   const targetNames = Object.keys(targets);
@@ -483,10 +484,8 @@ function renderConnectivity(connectivity, flows, serverTime) {
   const gwLabel = gatewayRttMs !== undefined ? `${Math.round(gatewayRttMs)}ms` : "—";
   const rangeLabel = latency ? ` · ${Math.round(latency.minMs)}–${Math.round(latency.maxMs)}ms` : "";
 
-  const wifiHtml = connectivityWifiHtml(connectivity);
-  const starlinkHtml = flows?.starlinkW !== undefined && flows.starlinkW > 0
-    ? `<span class="status-pill starlink" title="Starlink dish drawing power"><span class="dot"></span>Starlink ${Math.round(flows.starlinkW)}W</span>`
-    : "";
+  const wifiHtml = connectivityWifiHtml(connectivity, { wifiUrl: window.GOMAC_WIFI_URL, isPublic });
+  const starlinkHtml = starlinkSectionHtml(starlink, flows);
 
   const targetPills = targetNames
     .map((name) => {
@@ -494,13 +493,13 @@ function renderConnectivity(connectivity, flows, serverTime) {
       const stale = t.updatedAt !== undefined && now - t.updatedAt > 150_000;
       const cls = t.success === undefined ? "warn" : t.success ? "good" : "crit";
       const label = name === "gateway" ? "Gateway" : name;
-      const rtt = t.rttMs !== undefined ? ` ${Math.round(t.rttMs)}ms` : "";
+      const rtt = t.rttMs !== undefined && t.success !== false ? ` ${Math.round(t.rttMs)}ms` : "";
       return `<span class="status-pill ${cls}${stale ? " stale" : ""}" title="${stale ? "Stale reading (>2.5m old)" : name}"><span class="dot"></span>${label}${rtt}</span>`;
     })
     .join("");
 
   body.innerHTML = `
-    <div class="conn-top-row">${wifiHtml}${starlinkHtml}</div>
+    ${wifiHtml ? `<div class="conn-top-row">${wifiHtml}</div>` : ""}
     ${cells ? `<div class="conn-strip">${cells}</div>${stripLabels}` : `<div class="empty-state">collecting history…</div>`}
     <div class="conn-charts">
       <div class="conn-mini-card">
@@ -520,6 +519,7 @@ function renderConnectivity(connectivity, flows, serverTime) {
       </div>
     </div>
     <div class="conn-targets">${targetPills}</div>
+    ${starlinkHtml}
   `;
 }
 
@@ -676,7 +676,7 @@ function render(snapshot, { fromCache = false } = {}) {
   renderChart(snapshot.victron, snapshot.serverTime);
   renderSensorTables(snapshot.victron.devices);
   renderNowPlaying(snapshot.nowPlaying);
-  renderConnectivity(snapshot.connectivity, snapshot.victron?.flows, snapshot.serverTime);
+  renderConnectivity(snapshot.connectivity, snapshot.victron?.flows, snapshot.serverTime, snapshot.starlink, network === "public" || snapshot.position?.coarse === true);
   renderWeather(snapshot.weather, currentLocation, snapshot.serverTime, live.lastSnapshotPosition);
 
   renderClock(snapshot.serverTime, currentLocation?.timezone, currentLocation?.timezoneAbbreviation);

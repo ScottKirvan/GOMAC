@@ -36,6 +36,7 @@ import {
   buildLatencyChart,
   summarizeConnectivityTargets,
   connectivityWifiHtml,
+  starlinkSectionHtml,
 } from "../public/render.js";
 
 describe("fmt / fmtSigned", () => {
@@ -698,7 +699,7 @@ describe("connectivity helpers", () => {
     expect(latencyColor(300)).toBe("#f44336");
   });
 
-  it("splits WAN targets from local gateway latency", () => {
+  it("splits WAN targets from local gateway latency and drops failed gateway RTT", () => {
     const res = summarizeConnectivityTargets({
       gateway: { rttMs: 2, success: true },
       "1.1.1.1": { rttMs: 36, success: true },
@@ -706,6 +707,13 @@ describe("connectivity helpers", () => {
     });
     expect(res.gatewayRttMs).toBe(2);
     expect(res.wanRttMs).toBe(40);
+
+    const failedGw = summarizeConnectivityTargets({
+      gateway: { rttMs: 0, success: false },
+      "1.1.1.1": { rttMs: 36, success: true },
+    });
+    expect(failedGw.gatewayRttMs).toBeUndefined();
+    expect(failedGw.gatewaySuccess).toBe(false);
   });
 
   it("renders Pingd-style success sweep and gap shading", () => {
@@ -733,9 +741,44 @@ describe("connectivity helpers", () => {
     expect(chart?.svg).toContain("<line ");
   });
 
-  it("renders SSID link when present and falls back to WiFi", () => {
-    expect(connectivityWifiHtml({ ssid: "Gomtuu-Starlink" })).toContain('href="https://theflea:9090/wifi"');
-    expect(connectivityWifiHtml({ ssid: "Gomtuu-Starlink" })).toContain("Gomtuu-Starlink ↗</a>");
-    expect(connectivityWifiHtml({})).toContain("WiFi ↗</a>");
+  it("renders SSID, signal, and hotspot pill privately and hides WiFi link on public snapshot", () => {
+    const html = connectivityWifiHtml(
+      { ssid: "Skynet", signalDbm: -53, apClients: 1 },
+      { wifiUrl: "https://theflea:9090/wifi", isPublic: false },
+    );
+    expect(html).toContain('href="https://theflea:9090/wifi"');
+    expect(html).toContain("Skynet ↗</a>");
+    expect(html).toContain("-53 dBm");
+    expect(html).toContain("1 on hotspot");
+
+    expect(connectivityWifiHtml({ ssid: "Skynet" }, { wifiUrl: "https://theflea:9090/wifi", isPublic: true })).toBe("");
+  });
+
+  it("renders Starlink dish state, warnings, and metrics", () => {
+    const html = starlinkSectionHtml(
+      {
+        state: "NO_DOWNLINK",
+        latencyMs: 52,
+        pingDropPct: 30,
+        downlinkMbps: 85,
+        uplinkMbps: 12,
+        obstructedPct: 2.4,
+        heating: true,
+        alerts: ["thermal_throttle"],
+        downloadTodayMb: 2048,
+        uploadTodayMb: 512,
+        history: [
+          { t: 1_700_000_000_000, latencyMs: 40, pingDropPct: 0 },
+          { t: 1_700_000_060_000, latencyMs: 52, pingDropPct: 30 },
+        ],
+      },
+      { starlinkW: 65 },
+    );
+    expect(html).toContain("Starlink · NO_DOWNLINK · 65W");
+    expect(html).toContain("HEATING");
+    expect(html).toContain("thermal_throttle");
+    expect(html).toContain("↓85 / ↑12 Mbps");
+    expect(html).toContain("2.0 GB");
+    expect(html).toContain('id="starlinkSuccessSweep"');
   });
 });
