@@ -31,6 +31,11 @@ import {
   metersToFeet,
   buildAltitudeTapeSvg,
   locationLinkHtml,
+  latencyColor,
+  buildPingSuccessSvg,
+  buildLatencyChart,
+  summarizeConnectivityTargets,
+  connectivityWifiHtml,
 } from "../public/render.js";
 
 describe("fmt / fmtSigned", () => {
@@ -683,5 +688,54 @@ describe("buildAltitudeTapeSvg", () => {
     expect(svg).toContain(">3281</text>");
     expect(svg).toContain(">3k</text>");
     expect(svg).toContain(">3.5k</text>");
+  });
+});
+
+describe("connectivity helpers", () => {
+  it("maps latency ms to green -> amber -> red scale", () => {
+    expect(latencyColor(20)).toBe("#4caf50");
+    expect(latencyColor(120)).toBe("#ffc107");
+    expect(latencyColor(300)).toBe("#f44336");
+  });
+
+  it("splits WAN targets from local gateway latency", () => {
+    const res = summarizeConnectivityTargets({
+      gateway: { rttMs: 2, success: true },
+      "1.1.1.1": { rttMs: 36, success: true },
+      "8.8.8.8": { rttMs: 44, success: true },
+    });
+    expect(res.gatewayRttMs).toBe(2);
+    expect(res.wanRttMs).toBe(40);
+  });
+
+  it("renders Pingd-style success sweep and gap shading", () => {
+    const t0 = 1_700_000_000_000;
+    const svg = buildPingSuccessSvg([
+      { t: t0, successPct: 100 },
+      { t: t0 + 60_000, successPct: 100 },
+      // 5 minute gap (> 150s)
+      { t: t0 + 360_000, successPct: 67 },
+      { t: t0 + 420_000, successPct: 100 },
+    ]);
+    expect(svg).toContain('id="connSuccessSweep"');
+    expect(svg).toContain("<rect ");
+  });
+
+  it("renders threshold-colored latency chart with min/max summary", () => {
+    const t0 = 1_700_000_000_000;
+    const chart = buildLatencyChart([
+      { t: t0, avgRttMs: 25 },
+      { t: t0 + 60_000, avgRttMs: 280 },
+    ]);
+    expect(chart).toBeDefined();
+    expect(chart?.minMs).toBe(25);
+    expect(chart?.maxMs).toBe(280);
+    expect(chart?.svg).toContain("<line ");
+  });
+
+  it("renders SSID link when present and falls back to WiFi", () => {
+    expect(connectivityWifiHtml({ ssid: "Gomtuu-Starlink" })).toContain('href="https://theflea:9090/wifi"');
+    expect(connectivityWifiHtml({ ssid: "Gomtuu-Starlink" })).toContain("Gomtuu-Starlink ↗</a>");
+    expect(connectivityWifiHtml({})).toContain("WiFi ↗</a>");
   });
 });

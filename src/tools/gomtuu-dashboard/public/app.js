@@ -7,7 +7,10 @@ import {
   polarPointFromTop,
   buildChartSvg,
   compassLabel,
-  buildRttSparkline,
+  buildPingSuccessSvg,
+  buildLatencyChart,
+  summarizeConnectivityTargets,
+  connectivityWifiHtml,
   currentDirection,
   weatherIcon,
   forecastDayLabel,
@@ -437,51 +440,86 @@ function renderNowPlaying(np) {
   `;
 }
 
-function renderConnectivity(connectivity) {
+function renderConnectivity(connectivity, flows, serverTime) {
   const body = document.getElementById("connectivityBody");
   const { targets, summary, history } = connectivity;
   const targetNames = Object.keys(targets);
+  const metaEl = document.getElementById("connectivityMeta");
 
-  document.getElementById("connectivityMeta").textContent = `${history.length} sample${history.length === 1 ? "" : "s"}`;
+  if (history.length >= 2) {
+    const valid = history.filter((s) => s.successPct !== undefined);
+    const avgUp = valid.length > 0 ? valid.reduce((sum, s) => sum + s.successPct, 0) / valid.length : undefined;
+    const spanMs = history[history.length - 1].t - history[0].t;
+    metaEl.textContent = avgUp !== undefined ? `${avgUp.toFixed(1)}% up · ${formatDuration(spanMs)}` : `${history.length} samples`;
+  } else {
+    metaEl.textContent = `${history.length} sample${history.length === 1 ? "" : "s"}`;
+  }
 
   if (targetNames.length === 0) {
     body.innerHTML = `<div class="empty-state">no ping-monitor data seen yet</div>`;
     return;
   }
 
-  const cells = history
-    .slice(-48)
+  const now = serverTime ?? Date.now();
+  const fmtClock = (ms) => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const stripSamples = history.slice(-60);
+  const cells = stripSamples
     .map((s) => {
       const cls = s.successPct === undefined ? "" : s.successPct >= 90 ? "" : s.successPct >= 50 ? "warn" : "crit";
-      return `<div class="conn-cell ${cls}"></div>`;
+      const pct = s.successPct !== undefined ? `${s.successPct.toFixed(0)}% up` : "—";
+      const rtt = s.avgRttMs !== undefined ? ` · ${Math.round(s.avgRttMs)}ms` : "";
+      return `<div class="conn-cell ${cls}" title="${fmtClock(s.t)} · ${pct}${rtt}"></div>`;
     })
     .join("");
 
-  const rttSvg = buildRttSparkline(history);
-  const rttNow = targetNames
-    .map((name) => targets[name].rttMs)
-    .filter((v) => v !== undefined)
-    .reduce((sum, v, _, arr) => sum + v / arr.length, 0);
+  const stripLabels = stripSamples.length > 0
+    ? `<div class="conn-labels"><span>${fmtClock(stripSamples[0].t)}</span><span>${now - stripSamples[stripSamples.length - 1].t < 120_000 ? "now" : fmtClock(stripSamples[stripSamples.length - 1].t)}</span></div>`
+    : "";
+
+  const successSvg = buildPingSuccessSvg(history);
+  const latency = buildLatencyChart(history);
+  const { wanRttMs, gatewayRttMs } = summarizeConnectivityTargets(targets);
+  const wanLabel = wanRttMs !== undefined ? `${Math.round(wanRttMs)}ms` : "—";
+  const gwLabel = gatewayRttMs !== undefined ? `${Math.round(gatewayRttMs)}ms` : "—";
+  const rangeLabel = latency ? ` · ${Math.round(latency.minMs)}–${Math.round(latency.maxMs)}ms` : "";
+
+  const wifiHtml = connectivityWifiHtml(connectivity);
+  const starlinkHtml = flows?.starlinkW !== undefined && flows.starlinkW > 0
+    ? `<span class="status-pill starlink" title="Starlink dish drawing power"><span class="dot"></span>Starlink ${Math.round(flows.starlinkW)}W</span>`
+    : "";
 
   const targetPills = targetNames
     .map((name) => {
       const t = targets[name];
+      const stale = t.updatedAt !== undefined && now - t.updatedAt > 150_000;
       const cls = t.success === undefined ? "warn" : t.success ? "good" : "crit";
+      const label = name === "gateway" ? "Gateway" : name;
       const rtt = t.rttMs !== undefined ? ` ${Math.round(t.rttMs)}ms` : "";
-      return `<span class="status-pill ${cls}"><span class="dot"></span>${name}${rtt}</span>`;
+      return `<span class="status-pill ${cls}${stale ? " stale" : ""}" title="${stale ? "Stale reading (>2.5m old)" : name}"><span class="dot"></span>${label}${rtt}</span>`;
     })
     .join("");
 
   body.innerHTML = `
-    ${cells ? `<div class="conn-strip">${cells}</div><div class="conn-labels"><span>oldest shown</span><span>now</span></div>` : `<div class="empty-state">collecting history…</div>`}
-    <div class="conn-rtt-row">
-      ${rttSvg ?? ""}
-      <div class="conn-rtt-meta">
-        ${summary.successPct !== undefined ? `success <span class="v">${summary.successPct.toFixed(0)}%</span>` : ""}
-        ${rttNow ? ` · rtt <span class="v">${Math.round(rttNow)}ms</span>` : ""}
+    ${cells ? `<div class="conn-strip">${cells}</div>${stripLabels}` : `<div class="empty-state">collecting history…</div>`}
+    <div class="conn-charts">
+      <div class="conn-mini-card">
+        <div class="conn-mini-head">
+          <span class="conn-mini-title">Ping Success</span>
+          <span class="conn-mini-val">${summary.successPct !== undefined ? `${summary.successPct.toFixed(0)}%` : "—"}</span>
+        </div>
+        <div class="conn-mini-sub">uptime window</div>
+        ${successSvg ?? ""}
+      </div>
+      <div class="conn-mini-card">
+        <div class="conn-mini-head">
+          <span class="conn-mini-title">Latency (WAN)</span>
+          <span class="conn-mini-val">${wanLabel}</span>
+        </div>
+        <div class="conn-mini-sub">GW ${gwLabel}${rangeLabel}</div>
+        ${latency?.svg ?? ""}
       </div>
     </div>
-    <div class="conn-targets">${targetPills}</div>
+    <div class="conn-targets">${wifiHtml}${starlinkHtml}${targetPills}</div>
   `;
 }
 
@@ -638,7 +676,7 @@ function render(snapshot, { fromCache = false } = {}) {
   renderChart(snapshot.victron, snapshot.serverTime);
   renderSensorTables(snapshot.victron.devices);
   renderNowPlaying(snapshot.nowPlaying);
-  renderConnectivity(snapshot.connectivity);
+  renderConnectivity(snapshot.connectivity, snapshot.victron?.flows, snapshot.serverTime);
   renderWeather(snapshot.weather, currentLocation, snapshot.serverTime, live.lastSnapshotPosition);
 
   renderClock(snapshot.serverTime, currentLocation?.timezone, currentLocation?.timezoneAbbreviation);

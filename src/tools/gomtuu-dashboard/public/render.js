@@ -172,23 +172,157 @@ export function compassLabel(deg) {
   return COMPASS_POINTS[idx];
 }
 
-export function buildRttSparkline(history) {
-  const pts = history.filter((s) => s.avgRttMs !== undefined).slice(-20);
+/**
+ * Maps latency in ms to Pingd's absolute green -> amber -> red color scale
+ * (#4caf50 <= 40ms, #ffc107 at 120ms, #f44336 >= 250ms).
+ */
+export function latencyColor(ms) {
+  const lerpHex = (a, b, t) => {
+    const c = Math.max(0, Math.min(1, t));
+    const pa = [parseInt(a.slice(1, 3), 16), parseInt(a.slice(3, 5), 16), parseInt(a.slice(5, 7), 16)];
+    const pb = [parseInt(b.slice(1, 3), 16), parseInt(b.slice(3, 5), 16), parseInt(b.slice(5, 7), 16)];
+    const hex = pa.map((v, i) => Math.round(v + (pb[i] - v) * c).toString(16).padStart(2, "0")).join("");
+    return `#${hex}`;
+  };
+  if (ms <= 40) return "#4caf50";
+  if (ms <= 120) return lerpHex("#4caf50", "#ffc107", (ms - 40) / 80);
+  if (ms <= 250) return lerpHex("#ffc107", "#f44336", (ms - 120) / 130);
+  return "#f44336";
+}
+
+const CONN_GAP_MS = 150_000;
+
+/**
+ * Pingd-style ping success sparkline: blue -> violet -> pink horizontal
+ * gradient sweep with subtle shaded bands across missing/offline gaps.
+ */
+export function buildPingSuccessSvg(history) {
+  const pts = history.filter((s) => s.successPct !== undefined).slice(-96);
   if (pts.length < 2) return undefined;
 
-  const max = Math.max(...pts.map((p) => p.avgRttMs), 10) * 1.15;
-  const xStep = 200 / (pts.length - 1);
-  const points = pts.map((p, i) => `${(i * xStep).toFixed(1)},${(46 - (p.avgRttMs / max) * 42).toFixed(1)}`).join(" ");
+  const w = 240;
+  const h = 44;
+  const t0 = pts[0].t;
+  const span = Math.max(pts[pts.length - 1].t - t0, 1);
+  const xOf = (t) => ((t - t0) / span) * w;
+  const yOf = (pct) => h - 4 - (Math.max(0, Math.min(100, pct)) / 100) * (h - 8);
+
+  const segments = [];
+  const gaps = [];
+  let cur = [`${xOf(pts[0].t).toFixed(1)},${yOf(pts[0].successPct).toFixed(1)}`];
+  for (let i = 1; i < pts.length; i++) {
+    const prev = pts[i - 1];
+    const p = pts[i];
+    if (p.t - prev.t > CONN_GAP_MS) {
+      if (cur.length >= 2) segments.push(cur.join(" "));
+      const gx = xOf(prev.t);
+      const gw = Math.max(2, xOf(p.t) - gx);
+      gaps.push(`<rect x="${gx.toFixed(1)}" y="2" width="${gw.toFixed(1)}" height="${h - 4}" fill="rgba(148,163,184,0.14)" />`);
+      cur = [];
+    }
+    cur.push(`${xOf(p.t).toFixed(1)},${yOf(p.successPct).toFixed(1)}`);
+  }
+  if (cur.length >= 2) segments.push(cur.join(" "));
+
   const last = pts[pts.length - 1];
-  const lastX = ((pts.length - 1) * xStep).toFixed(1);
-  const lastY = (46 - (last.avgRttMs / max) * 42).toFixed(1);
+  const polylines = segments
+    .map((points) => `<polyline points="${points}" fill="none" stroke="url(#connSuccessSweep)" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />`)
+    .join("");
 
   return `
-    <svg viewBox="0 0 200 50" preserveAspectRatio="none">
-      <polyline points="${points}" fill="none" stroke="var(--connectivity)" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round" />
-      <circle cx="${lastX}" cy="${lastY}" r="2.75" fill="var(--connectivity)" />
+    <svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id="connSuccessSweep" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="#3b82f6" />
+          <stop offset="50%" stop-color="#8b5cf6" />
+          <stop offset="100%" stop-color="#ec4899" />
+        </linearGradient>
+      </defs>
+      ${gaps.join("")}
+      ${polylines}
+      <circle cx="${xOf(last.t).toFixed(1)}" cy="${yOf(last.successPct).toFixed(1)}" r="2.5" fill="#ec4899" />
     </svg>
   `;
+}
+
+/**
+ * Pingd-style threshold-colored latency chart with min/avg/max summary and
+ * Y-axis scale.
+ */
+export function buildLatencyChart(history) {
+  const pts = history.filter((s) => s.avgRttMs !== undefined).slice(-96);
+  if (pts.length < 2) return undefined;
+
+  const rtts = pts.map((p) => p.avgRttMs);
+  const minMs = Math.min(...rtts);
+  const maxMs = Math.max(...rtts);
+  const avgMs = rtts.reduce((a, b) => a + b, 0) / rtts.length;
+  const scaleMax = Math.max(maxMs * 1.15, 20);
+
+  const w = 240;
+  const h = 44;
+  const t0 = pts[0].t;
+  const span = Math.max(pts[pts.length - 1].t - t0, 1);
+  const xOf = (t) => ((t - t0) / span) * w;
+  const yOf = (ms) => h - 4 - (ms / scaleMax) * (h - 8);
+
+  const pieces = [];
+  const gaps = [];
+  for (let i = 1; i < pts.length; i++) {
+    const p0 = pts[i - 1];
+    const p1 = pts[i];
+    if (p1.t - p0.t > CONN_GAP_MS) {
+      const gx = xOf(p0.t);
+      const gw = Math.max(2, xOf(p1.t) - gx);
+      gaps.push(`<rect x="${gx.toFixed(1)}" y="2" width="${gw.toFixed(1)}" height="${h - 4}" fill="rgba(148,163,184,0.14)" />`);
+      continue;
+    }
+    const color = latencyColor((p0.avgRttMs + p1.avgRttMs) / 2);
+    pieces.push(
+      `<line x1="${xOf(p0.t).toFixed(1)}" y1="${yOf(p0.avgRttMs).toFixed(1)}" x2="${xOf(p1.t).toFixed(1)}" y2="${yOf(p1.avgRttMs).toFixed(1)}" stroke="${color}" stroke-width="1.8" stroke-linecap="round" />`,
+    );
+  }
+
+  const last = pts[pts.length - 1];
+  const svg = `
+    <svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+      <line x1="0" y1="4" x2="${w}" y2="4" stroke="rgba(255,255,255,0.06)" stroke-dasharray="2 3" stroke-width="1" />
+      <text x="2" y="11" fill="var(--ink-mute)" font-family="'IBM Plex Mono', monospace" font-size="8">${Math.round(scaleMax)}ms</text>
+      ${gaps.join("")}
+      ${pieces.join("")}
+      <circle cx="${xOf(last.t).toFixed(1)}" cy="${yOf(last.avgRttMs).toFixed(1)}" r="2.5" fill="${latencyColor(last.avgRttMs)}" />
+    </svg>
+  `;
+  return { svg, minMs, avgMs, maxMs };
+}
+
+/** Splits ping targets into WAN (external) latency vs local gateway latency. */
+export function summarizeConnectivityTargets(targets = {}) {
+  const entries = Object.entries(targets);
+  const wanRtts = entries
+    .filter(([name, t]) => name !== "gateway" && t.success !== false && t.rttMs !== undefined)
+    .map(([, t]) => t.rttMs);
+  const wanRttMs = wanRtts.length > 0 ? wanRtts.reduce((a, b) => a + b, 0) / wanRtts.length : undefined;
+  const gw = targets.gateway;
+  return {
+    wanRttMs,
+    gatewayRttMs: gw?.rttMs,
+    gatewaySuccess: gw?.success,
+  };
+}
+
+/**
+ * Formats the WiFi AP / SSID pill hyperlinked to Cockpit's WiFi page.
+ * Displays the active SSID if provided by the server, falling back to "WiFi".
+ */
+export function connectivityWifiHtml(connectivity) {
+  const rawSsid = connectivity?.ssid ?? connectivity?.wifiSsid;
+  const ssid = typeof rawSsid === "string" && rawSsid.trim() ? rawSsid.trim() : undefined;
+  const label = ssid ? escapeHtml(ssid) : "WiFi";
+  const title = ssid
+    ? `Connected AP: ${escapeHtml(ssid)} — manage WiFi in Cockpit (Tailscale only)`
+    : "Pick a WiFi network in Cockpit (Tailscale only)";
+  return `<a class="conn-wifi-pill" href="https://theflea:9090/wifi" target="_blank" rel="noopener noreferrer" title="${title}">${label} ↗</a>`;
 }
 
 /**
