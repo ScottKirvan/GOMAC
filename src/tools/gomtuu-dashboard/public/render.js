@@ -196,7 +196,7 @@ const CONN_GAP_MS = 150_000;
  * Pingd-style ping success sparkline: blue -> violet -> pink horizontal
  * gradient sweep with subtle shaded bands across missing/offline gaps.
  */
-export function buildPingSuccessSvg(history, gradientId = "connSuccessSweep") {
+export function buildPingSuccessSvg(history, gradientId = "connSuccessSweep", { shadeGaps = true } = {}) {
   const pts = history.filter((s) => s.successPct !== undefined).slice(-96);
   if (pts.length < 2) return undefined;
 
@@ -213,7 +213,7 @@ export function buildPingSuccessSvg(history, gradientId = "connSuccessSweep") {
   for (let i = 1; i < pts.length; i++) {
     const prev = pts[i - 1];
     const p = pts[i];
-    if (p.t - prev.t > CONN_GAP_MS) {
+    if (shadeGaps && p.t - prev.t > CONN_GAP_MS) {
       if (cur.length >= 2) segments.push(cur.join(" "));
       const gx = xOf(prev.t);
       const gw = Math.max(2, xOf(p.t) - gx);
@@ -249,7 +249,7 @@ export function buildPingSuccessSvg(history, gradientId = "connSuccessSweep") {
  * Pingd-style threshold-colored latency chart with min/avg/max summary and
  * Y-axis scale.
  */
-export function buildLatencyChart(history) {
+export function buildLatencyChart(history, { shadeGaps = true } = {}) {
   const pts = history.filter((s) => s.avgRttMs !== undefined).slice(-96);
   if (pts.length < 2) return undefined;
 
@@ -271,7 +271,7 @@ export function buildLatencyChart(history) {
   for (let i = 1; i < pts.length; i++) {
     const p0 = pts[i - 1];
     const p1 = pts[i];
-    if (p1.t - p0.t > CONN_GAP_MS) {
+    if (shadeGaps && p1.t - p0.t > CONN_GAP_MS) {
       const gx = xOf(p0.t);
       const gw = Math.max(2, xOf(p1.t) - gx);
       gaps.push(`<rect x="${gx.toFixed(1)}" y="2" width="${gw.toFixed(1)}" height="${h - 4}" fill="rgba(148,163,184,0.14)" />`);
@@ -356,14 +356,27 @@ export function starlinkSectionHtml(starlink, flows) {
   const hasStarlink = starlink && (starlink.state !== undefined || starlink.available !== undefined || starlink.latencyMs !== undefined || starlink.history?.length > 0);
   if (!hasStarlink && !(powerW !== undefined && powerW > 0)) return "";
 
+  const isOffline = starlink?.available === false;
   const state = starlink?.state;
-  const stateCls = !state
-    ? (starlink?.available === false ? "crit" : "good")
-    : state === "CONNECTED"
+  const stateCls = isOffline
+    ? "crit"
+    : !state
       ? "good"
-      : "warn";
-  const stateLabel = state ?? (starlink?.available === false ? "OFFLINE" : "ONLINE");
-  const watts = powerW !== undefined && powerW > 0 ? ` · ${Math.round(powerW)}W` : "";
+      : state === "CONNECTED"
+        ? "good"
+        : "warn";
+  const stateLabel = isOffline ? "OFFLINE" : (state ?? "ONLINE");
+  const watts = !isOffline && powerW !== undefined && powerW > 0 ? ` · ${Math.round(powerW)}W` : "";
+
+  if (isOffline) {
+    return `
+      <div class="conn-starlink">
+        <div class="conn-starlink-head">
+          <span class="status-pill crit"><span class="dot"></span>Starlink · OFFLINE</span>
+        </div>
+      </div>
+    `;
+  }
 
   const warnings = [];
   if (starlink?.heating) warnings.push(`<span class="status-pill warn"><span class="dot"></span>HEATING</span>`);
@@ -371,7 +384,8 @@ export function starlinkSectionHtml(starlink, flows) {
   if (starlink?.currentlyObstructed) warnings.push(`<span class="status-pill warn"><span class="dot"></span>OBSTRUCTED</span>`);
   if (Array.isArray(starlink?.alerts)) {
     for (const alert of starlink.alerts) {
-      warnings.push(`<span class="status-pill crit"><span class="dot"></span>${escapeHtml(alert)}</span>`);
+      if (alert === "is_heating") continue;
+      warnings.push(`<span class="status-pill warn"><span class="dot"></span>${escapeHtml(alert)}</span>`);
     }
   }
 
@@ -379,9 +393,11 @@ export function starlinkSectionHtml(starlink, flows) {
   const dropSvg = buildPingSuccessSvg(
     history.map((s) => ({ t: s.t, successPct: s.pingDropPct !== undefined ? Math.max(0, 100 - s.pingDropPct) : undefined })),
     "starlinkSuccessSweep",
+    { shadeGaps: false },
   );
   const latChart = buildLatencyChart(
     history.map((s) => ({ t: s.t, avgRttMs: s.latencyMs })),
+    { shadeGaps: false },
   );
 
   const dropPct = starlink?.pingDropPct;
@@ -389,11 +405,10 @@ export function starlinkSectionHtml(starlink, flows) {
   const dishLatLabel = starlink?.latencyMs !== undefined ? `${Math.round(starlink.latencyMs)}ms` : "—";
   const dishRange = latChart ? `${Math.round(latChart.minMs)}–${Math.round(latChart.maxMs)}ms` : "";
 
+  const fmtMbps = (v) => (v === undefined ? "—" : v < 10 ? v.toFixed(1) : v.toFixed(0));
   const metrics = [];
   if (starlink?.downlinkMbps !== undefined || starlink?.uplinkMbps !== undefined) {
-    const dl = starlink.downlinkMbps !== undefined ? starlink.downlinkMbps.toFixed(0) : "—";
-    const ul = starlink.uplinkMbps !== undefined ? starlink.uplinkMbps.toFixed(0) : "—";
-    metrics.push(`↓${dl} / ↑${ul} Mbps`);
+    metrics.push(`↓${fmtMbps(starlink.downlinkMbps)} / ↑${fmtMbps(starlink.uplinkMbps)} Mbps`);
   }
   if (starlink?.obstructedPct !== undefined) {
     metrics.push(`obs ${starlink.obstructedPct.toFixed(1)}%`);
