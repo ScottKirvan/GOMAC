@@ -70,8 +70,16 @@ describe("redactPositionForPublic", () => {
     const result = redactPositionForPublic(original);
     expect(result.victron).toBe(original.victron);
     expect(result.nowPlaying).toBe(original.nowPlaying);
-    expect(result.connectivity).toBe(original.connectivity);
+    expect(result.connectivity).toEqual(original.connectivity);
     expect(result.serverTime).toBe(original.serverTime);
+  });
+
+  it("strips connectivity.ssid from the public snapshot", () => {
+    const original = fixtureSnapshot();
+    original.connectivity.ssid = "Campground-Guest-WiFi";
+    const result = redactPositionForPublic(original);
+    expect(result.connectivity.ssid).toBeUndefined();
+    expect(original.connectivity.ssid).toBe("Campground-Guest-WiFi");
   });
 
   it("does not mutate the original snapshot", () => {

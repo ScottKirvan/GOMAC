@@ -63,6 +63,7 @@ export function buildSnapshot(stores: DashboardStores, now: number = Date.now())
       targets: stores.connectivity.targets,
       summary: connectivitySummary,
       history: stores.connectivityHistory.samples,
+      ...(stores.connectivity.ssid ? { ssid: stores.connectivity.ssid } : {}),
     },
     serverTime: now,
   };
@@ -80,9 +81,11 @@ export function buildSnapshot(stores: DashboardStores, now: number = Date.now())
  */
 export function redactPositionForPublic(snapshot: DashboardSnapshot): DashboardSnapshot {
   const { sourceLatitude, sourceLongitude, ...weatherWithoutSource } = snapshot.weather;
+  const { ssid: _ssid, ...connectivityWithoutSsid } = snapshot.connectivity;
   return {
     ...snapshot,
     position: coarsenPosition(snapshot.position),
     weather: weatherWithoutSource,
+    connectivity: connectivityWithoutSsid,
   };
 }
