@@ -2,7 +2,7 @@
 
 The GOMAC Dashboard (`src/tools/gomtuu-dashboard/`) is a lightweight, read-only Node.js telemetry server and static Progressive Web App (PWA) for **Gomtuu**. The server runs on **TheFlea** (the van's Raspberry Pi 5 compute hub), aggregates live readings from Mosquitto MQTT and Open-Meteo, and exposes redacted and unredacted HTTP/SSE endpoints over Tailscale.
 
-> **Open the live dashboard:** [Launch Dashboard](/dashboard/){target="_blank"}
+> **Open the live dashboard:** <a href="/GOMAC/dashboard/" target="_blank" rel="noopener noreferrer">Launch Dashboard</a>
 
 ---
 
