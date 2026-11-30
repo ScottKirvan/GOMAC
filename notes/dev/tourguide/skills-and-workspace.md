@@ -4,17 +4,18 @@
 
 ---
 
-## 1. Local Workspace on TheFlea (`/var/lib/gomac-tourguide`)
+## 1. Local Workspace on TheFlea (`/var/lib/gomac-tourguide/workspace`)
 
-`gomac-tourguide` runs under a dedicated user with `StateDirectory=gomac-tourguide` (`/var/lib/gomac-tourguide`), serving as `agy`'s `cwd`, `HOME`, and persistent workspace:
+`gomac-tourguide` runs under a dedicated user with `StateDirectory=gomac-tourguide` (`/var/lib/gomac-tourguide`). `HOME` is `/var/lib/gomac-tourguide/home` (`agy` auth, SQLite store, and agent definitions) and `TOURGUIDE_WORKSPACE` is `/var/lib/gomac-tourguide/workspace` (serving as `agy`'s `cwd`):
 
 ```text
 /var/lib/gomac-tourguide/
-├── INSTRUCTIONS.md        # Tour-guide persona/preferences (injected on turn 1; user/agent-editable)
-├── notes/                 # Trip logs, saved places, field notes (*.md)
-├── skills/                # Local & synced skills (*.md or <name>/SKILL.md) + .manifest.json
-├── sessions/              # Continuous transcript (current.json, transcript.jsonl, archived/)
-└── .gemini/               # Dedicated user agy auth & config/agents/gomac-tourguide.md
+├── home/                  # HOME: agy auth, SQLite store, .gemini/config/agents/
+└── workspace/             # TOURGUIDE_WORKSPACE (agy cwd)
+    ├── INSTRUCTIONS.md    # Tour-guide persona/preferences (injected on turn 1)
+    ├── notes/             # Trip logs, saved places, field notes (*.md)
+    ├── skills/            # Local & synced skills (*.md or <name>/SKILL.md) + .manifest.json
+    └── sessions/          # Continuous transcript (current.json, transcript.jsonl, archived/)
 ```
 
 - **`INSTRUCTIONS.md` Consumption:** Read by `SessionCoordinator` and injected into the orientation block on turn 1 of an `agy` conversation (matching `BojuBot`'s orientation model).

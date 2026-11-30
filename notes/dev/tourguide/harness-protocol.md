@@ -14,7 +14,7 @@ Adapted from `BojuBot`'s verified `agy` backend ([antigravity.ts](https://github
   - Permission flag per active mode (sent on **every** spawn, including resumed turns)
   - Optional `--model <id>` and `--effort <level>`
   - `--conversation <agyConversationId>` when resuming
-  - `cwd` and `HOME` set to `/var/lib/gomac-tourguide`
+  - `cwd` set to `/var/lib/gomac-tourguide/workspace`, `HOME` set to `/var/lib/gomac-tourguide/home`, and child `env` restricted to an explicit allowlist (`PATH`, `HOME`, `LANG`, `LC_ALL`, `TERM`, `TZ`, `USER`, `LOGNAME` — never `MQTT_PASS`)
 - **Stdin Payload:** Single NDJSON line:
   ```json
   {"event":"user","message":{"role":"user","content":"<prompt with injected context>"}}
@@ -39,10 +39,11 @@ Preserves `BojuBot`'s `readonly` / `standard` / `full` ladder while **deliberate
 ### Mid-Session Mode Switching (`BojuBot` Pattern)
 Following `BojuBot`'s `agyNeedsNewConversation` behavior, switching between `readonly`, `standard`, and `full` **keeps the same `agy` conversation** and swaps the `--mode` / `--dangerously-skip-permissions` flag on the next spawn.
 - **Tool-list asymmetry (explicit):** `agy` fixes a conversation's tool list on turn 1 and ignores `--agent` on resumed turns. A conversation started in `readonly`/`standard` runs as `gomac-tourguide` (registry tools only) and keeps that tool list if switched to `full`; a conversation started in `full` has no agent and keeps all `agy` tools if switched down (still gated by `--mode` flags).
-- **User-initiated only:** `full` is selectable in the UI/API behind the tailnet boundary. `@@GOMAC {"action":"request-permission",...}` can only *offer* elevation — the switch itself always requires an explicit user action.
+- **User-initiated only & memory-only mode:** `full` is selectable in the UI/API behind the tailnet boundary. `@@GOMAC {"action":"request-permission",...}` can only *offer* elevation — the switch itself always requires an explicit user action. `permissionMode` is kept **strictly in server memory** (never read from or written to `sessions/current.json` or any file), so a workspace-writable turn cannot escalate permissions. Both a context reset and a service restart settle `full` back to `standard`.
+- **Empirical finding & runtime `init.permission_mode` guard:** In raw `agy 1.5.18` (Windows) captures run with `--mode plan`, `agy`'s global `settings.json` (`always-proceed`) overrode `--mode`: `init.permission_mode` reported `"always-proceed"`, `tool-call.jsonl` executed `run_command`, and `normal-turn.jsonl` executed `write_file`. With a clean `HOME`, both `--mode plan` and `--mode accept-edits` reported `"request-review"` on `agy 1.5.18` (Windows). Therefore, on **every** spawn, `parseAgyStream` checks `init.permission_mode` and fails closed: it refuses `"always-proceed"` in any mode other than `full` and refuses a missing `init.permission_mode` in all modes, immediately killing the turn, logging the mismatch, and surfacing a turn error.
 
-### Custom Agent Definition (`/var/lib/gomac-tourguide/.gemini/config/agents/gomac-tourguide.md`)
-- Synced on startup if missing or outdated (`syncAgyAgentDefinitions` pattern).
+### Custom Agent Definition (`/var/lib/gomac-tourguide/home/.gemini/config/agents/gomac-tourguide.md`)
+- Synced at **deploy time** via `npm run sync:agent` (`scripts/sync-agent.mjs`); the runtime service only reads the definition (`existsSync`).
 - Restricts `tools` to `AGY_REGISTRY_TOOLS` (matching `BojuBot`'s `agyAgents.ts`).
 - System prompt is built from vehicle config (`VEHICLE_NAME`, `VEHICLE_DESC`, defaulting to generic van/compute-hub config rather than hardcoding vehicle details), describes `/var/lib/gomac-tourguide` rules, `INSTRUCTIONS.md`, and the `@@GOMAC` bridge protocol.
 
