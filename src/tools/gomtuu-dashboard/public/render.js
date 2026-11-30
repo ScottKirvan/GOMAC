@@ -348,16 +348,65 @@ function formatDataMb(mb) {
   return `${Math.round(mb)} MB`;
 }
 
+const OUTAGE_CAUSE_LABELS = {
+  OBSTRUCTED: "obstruction",
+  NO_DOWNLINK: "no downlink",
+  NO_PINGS: "no pings",
+  SKY_SEARCH: "sky search",
+  BOOTING: "booting",
+  STOWED: "stowed",
+};
+
+/**
+ * Formats the 15-minute Starlink dropout summary line, returning "" when
+ * outages15mCount is unknown (undefined).
+ */
+export function formatStarlinkOutages15m(starlink) {
+  const count = starlink?.outages15mCount;
+  if (count === undefined || !Number.isFinite(count)) return "";
+  if (count === 0) return "No dropouts / 15 min";
+
+  const secPart = starlink.outages15mS !== undefined && Number.isFinite(starlink.outages15mS)
+    ? ` · ${Math.round(starlink.outages15mS)}s offline`
+    : "";
+  let causePart = "";
+  const byCause = starlink.outages15mByCause;
+  if (byCause && typeof byCause === "object") {
+    let topCause;
+    let topSec = -1;
+    for (const [cause, entry] of Object.entries(byCause)) {
+      if (entry && typeof entry.s === "number" && entry.s > topSec) {
+        topSec = entry.s;
+        topCause = cause;
+      }
+    }
+    if (topCause) {
+      const label = OUTAGE_CAUSE_LABELS[topCause] ?? topCause.toLowerCase().replace(/_/g, " ");
+      causePart = ` (${escapeHtml(label)})`;
+    }
+  }
+  return `${count} dropout${count === 1 ? "" : "s"}${secPart} / 15 min${causePart}`;
+}
+
 /**
  * Renders the Starlink dish telemetry block inside the Connectivity card.
  */
 export function starlinkSectionHtml(starlink, flows) {
   const powerW = flows?.starlinkW;
-  const hasStarlink = starlink && (starlink.state !== undefined || starlink.available !== undefined || starlink.latencyMs !== undefined || starlink.history?.length > 0);
+  const hasStarlink = starlink && (
+    starlink.state1m !== undefined ||
+    starlink.state !== undefined ||
+    starlink.available !== undefined ||
+    starlink.latencyMs1m !== undefined ||
+    starlink.latencyMs !== undefined ||
+    starlink.pingDropPct1m !== undefined ||
+    starlink.outages15mCount !== undefined ||
+    starlink.history?.length > 0
+  );
   if (!hasStarlink && !(powerW !== undefined && powerW > 0)) return "";
 
   const isOffline = starlink?.available === false;
-  const state = starlink?.state;
+  const state = starlink?.state1m ?? starlink?.state;
   const stateCls = isOffline
     ? "crit"
     : !state
@@ -400,10 +449,17 @@ export function starlinkSectionHtml(starlink, flows) {
     { shadeGaps: false },
   );
 
-  const dropPct = starlink?.pingDropPct;
-  const dishOkLabel = dropPct !== undefined ? `${Math.max(0, 100 - dropPct).toFixed(0)}%` : "—";
-  const dishLatLabel = starlink?.latencyMs !== undefined ? `${Math.round(starlink.latencyMs)}ms` : "—";
+  const dropPct = starlink?.pingDropPct1m ?? starlink?.pingDropPct;
+  const usingDrop1m = starlink?.pingDropPct1m !== undefined;
+  const dropDecimals = dropPct !== undefined && dropPct > 0 && dropPct < 1 ? 1 : 0;
+  const dishOkLabel = dropPct !== undefined ? `${Math.max(0, 100 - dropPct).toFixed(dropDecimals)}%` : "—";
+  const dropSub = dropPct !== undefined ? `${dropPct.toFixed(dropDecimals)}% drop${usingDrop1m ? " (1m)" : ""}` : "";
+
+  const latMs = starlink?.latencyMs1m ?? starlink?.latencyMs;
+  const usingLat1m = starlink?.latencyMs1m !== undefined;
+  const dishLatLabel = latMs !== undefined ? `${Math.round(latMs)}ms` : "—";
   const dishRange = latChart ? `${Math.round(latChart.minMs)}–${Math.round(latChart.maxMs)}ms` : "";
+  const latSub = [usingLat1m ? "1m avg" : "", dishRange].filter(Boolean).join(" · ");
 
   const fmtMbps = (v) => (v === undefined ? "—" : v < 10 ? v.toFixed(1) : v.toFixed(0));
   const metrics = [];
@@ -416,8 +472,9 @@ export function starlinkSectionHtml(starlink, flows) {
   if (starlink?.downloadTodayMb !== undefined || starlink?.uploadTodayMb !== undefined) {
     metrics.push(`today ↓${formatDataMb(starlink.downloadTodayMb)} / ↑${formatDataMb(starlink.uploadTodayMb)}`);
   }
+  const outagesLine = formatStarlinkOutages15m(starlink);
 
-  const chartsHtml = (dropSvg || latChart || starlink?.latencyMs !== undefined || dropPct !== undefined)
+  const chartsHtml = (dropSvg || latChart || latMs !== undefined || dropPct !== undefined)
     ? `
       <div class="conn-charts">
         <div class="conn-mini-card">
@@ -425,7 +482,7 @@ export function starlinkSectionHtml(starlink, flows) {
             <span class="conn-mini-title">Dish Link</span>
             <span class="conn-mini-val">${dishOkLabel}</span>
           </div>
-          ${dropPct !== undefined ? `<div class="conn-mini-sub">${dropPct.toFixed(0)}% drop</div>` : ""}
+          ${dropSub ? `<div class="conn-mini-sub">${dropSub}</div>` : ""}
           ${dropSvg ?? ""}
         </div>
         <div class="conn-mini-card">
@@ -433,7 +490,7 @@ export function starlinkSectionHtml(starlink, flows) {
             <span class="conn-mini-title">Dish RTT</span>
             <span class="conn-mini-val">${dishLatLabel}</span>
           </div>
-          ${dishRange ? `<div class="conn-mini-sub">${dishRange}</div>` : ""}
+          ${latSub ? `<div class="conn-mini-sub">${latSub}</div>` : ""}
           ${latChart?.svg ?? ""}
         </div>
       </div>
@@ -448,6 +505,7 @@ export function starlinkSectionHtml(starlink, flows) {
       </div>
       ${chartsHtml}
       ${metrics.length > 0 ? `<div class="conn-starlink-stats mono">${metrics.join(" · ")}</div>` : ""}
+      ${outagesLine ? `<div class="conn-starlink-stats mono">${outagesLine}</div>` : ""}
     </div>
   `;
 }
