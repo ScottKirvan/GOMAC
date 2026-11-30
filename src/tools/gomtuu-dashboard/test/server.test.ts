@@ -1,4 +1,4 @@
-import type { AddressInfo } from "node:net";
+import { connect, type AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config.js";
 import { buildLiveUpdate, createLiveStream } from "../src/liveStream.js";
@@ -114,5 +114,36 @@ describe("startServer static files", () => {
     const icon = await fetch(`${base}/img/icons/icon-192.png`);
     expect(icon.status).toBe(200);
     expect(icon.headers.get("content-type")).toBe("image/png");
+  });
+});
+
+describe("startServer close", () => {
+  it("resolves while a client still holds a connection open mid-request", async () => {
+    const config = loadConfig({ HTTP_PORT: "0", HTTP_PRIVATE_PORT: "0" });
+    const options = { ...config.liveStream, logger: silentLogger };
+    const server = startServer(
+      config,
+      silentLogger,
+      () => emptySnapshot,
+      () => emptySnapshot,
+      createLiveStream({ ...options, getUpdate: () => buildLiveUpdate({}, {}) }),
+      createLiveStream({ ...options, getUpdate: () => buildLiveUpdate({}, {}) }),
+    );
+    await Promise.all([
+      new Promise((r) => server.httpServer.once("listening", r)),
+      new Promise((r) => server.privateServer.once("listening", r)),
+    ]);
+
+    const socket = connect((server.httpServer.address() as AddressInfo).port, "127.0.0.1");
+    await new Promise((r) => socket.once("connect", r));
+    socket.write("GET /snapshot.json HTTP/1.1\r\nHost: 127.0.0.1\r\n");
+    await new Promise((r) => setTimeout(r, 50));
+
+    const closed = await Promise.race([
+      server.close().then(() => "closed"),
+      new Promise((r) => setTimeout(() => r("hung"), 1000)),
+    ]);
+    socket.destroy();
+    expect(closed).toBe("closed");
   });
 });
