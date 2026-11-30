@@ -1,4 +1,5 @@
 import type { Logger } from "./logger.js";
+import { fetchNwsNearestWind, haversineKm } from "./nwsWind.js";
 import type { DailyForecast, PositionState, WeatherState } from "./types.js";
 
 const OPEN_METEO_BASE = "https://api.open-meteo.com/v1/forecast";
@@ -93,6 +94,7 @@ export async function fetchWeather(
   latitude: number,
   longitude: number,
   timeoutMs: number = FETCH_TIMEOUT_MS,
+  options: { includeNws?: boolean } = {},
 ): Promise<WeatherState> {
   const url = new URL(OPEN_METEO_BASE);
   url.searchParams.set("latitude", latitude.toFixed(4));
@@ -127,15 +129,21 @@ export async function fetchWeather(
   } finally {
     clearTimeout(timeout);
   }
+  const nwsWind = options.includeNws === false ? undefined : await fetchNwsNearestWind(latitude, longitude);
+
+  const hasOpenMeteoWind = data.current?.wind_speed_10m !== undefined;
 
   return {
     temperatureC: data.current?.temperature_2m,
     apparentTemperatureC: data.current?.apparent_temperature,
     conditionCode: data.current?.weather_code,
     condition: describeConditionCode(data.current?.weather_code),
-    windSpeedKph: data.current?.wind_speed_10m,
-    windDirectionDeg: data.current?.wind_direction_10m,
-    windGustKph: data.current?.wind_gusts_10m,
+    windSpeedKph: nwsWind ? nwsWind.windSpeedKph : data.current?.wind_speed_10m,
+    windDirectionDeg: nwsWind ? nwsWind.windDirectionDeg : data.current?.wind_direction_10m,
+    windGustKph: nwsWind ? nwsWind.windGustKph : data.current?.wind_gusts_10m,
+    windSource: nwsWind ? "nws" : hasOpenMeteoWind ? "open-meteo" : undefined,
+    windMode: nwsWind || hasOpenMeteoWind ? "true" : undefined,
+    windStation: nwsWind ? `${nwsWind.stationId} · ${nwsWind.distanceKm.toFixed(1)} km` : undefined,
     forecast: dailyForecast(data.daily),
     sunrise: data.daily?.sunrise?.[TODAY],
     sunset: data.daily?.sunset?.[TODAY],
@@ -154,36 +162,45 @@ export interface WeatherPoller {
 
 const POSITION_WAIT_MS = 10_000;
 const FIRST_RETRY_MS = 60_000;
+const MOVE_CHECK_MS = 30_000;
+const MOVE_REFRESH_KM = 8;
+const MIN_MOVE_REFETCH_MS = 120_000;
 
 /**
- * Polls Open-Meteo every `intervalMs` (quarter-hourly by default, well
- * within Open-Meteo's free-tier limits -- see README) once it has a GPS
- * fix. Until the first fix it re-checks the in-memory position every 10s,
- * since the retained `gps/phone` message usually lands just after startup.
- * After a failed fetch it retries at 1, 2, 4, 8... minutes, capped at
- * `intervalMs`, so weather comes back soon after the network does without
- * hammering Open-Meteo while the van is offline. Each attempt is scheduled
- * only after the previous one finishes, so attempts never overlap. Logs
- * only state changes (waiting for GPS, failing, recovered), not every try.
+ * Polls Open-Meteo + nearest NWS station every `intervalMs` (quarter-hourly by
+ * default, well within Open-Meteo's free-tier limits -- see README) once it has
+ * a GPS fix, and also refreshes early if the van moves >= 8 km since the last
+ * fetch (rate-limited to at most once per 2 min). Until the first fix it
+ * re-checks the in-memory position every 10s, since the retained `gps/phone`
+ * message usually lands just after startup. After a failed fetch it retries at
+ * 1, 2, 4, 8... minutes, capped at `intervalMs`, so weather comes back soon
+ * after the network does without hammering APIs while the van is offline.
  */
 export function startWeatherPoller(
   getPosition: () => PositionState,
   onUpdate: (weather: WeatherState) => void,
   logger: Logger,
   intervalMs: number,
+  options: { includeNws?: boolean } = {},
 ): WeatherPoller {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
+  let inFlight = false;
   let failures = 0;
   let loggedWaitingForGps = false;
+  let lastFetchAt = 0;
+  let lastLat: number | undefined;
+  let lastLon: number | undefined;
 
   const schedule = (delayMs: number): void => {
     if (!stopped) {
+      clearTimeout(timer);
       timer = setTimeout(() => void tick(), delayMs);
     }
   };
 
   const tick = async (): Promise<void> => {
+    if (inFlight || stopped) return;
     const pos = getPosition();
     if (pos.latitude === undefined || pos.longitude === undefined) {
       if (!loggedWaitingForGps) {
@@ -193,9 +210,13 @@ export function startWeatherPoller(
       schedule(POSITION_WAIT_MS);
       return;
     }
+    inFlight = true;
     try {
-      const weather = await fetchWeather(pos.latitude, pos.longitude);
+      const weather = await fetchWeather(pos.latitude, pos.longitude, FETCH_TIMEOUT_MS, options);
       if (stopped) return;
+      lastFetchAt = Date.now();
+      lastLat = pos.latitude;
+      lastLon = pos.longitude;
       onUpdate(weather);
       if (failures > 0) {
         logger.info(`weather fetch recovered after ${failures} failed attempt${failures === 1 ? "" : "s"}`);
@@ -209,8 +230,20 @@ export function startWeatherPoller(
         logger.error(`weather fetch failing: ${(err as Error).message}`);
       }
       schedule(Math.min(FIRST_RETRY_MS * 2 ** (failures - 1), intervalMs));
+    } finally {
+      inFlight = false;
     }
   };
+
+  const moveTimer = setInterval(() => {
+    if (stopped || inFlight || lastLat === undefined || lastLon === undefined) return;
+    if (Date.now() - lastFetchAt < MIN_MOVE_REFETCH_MS) return;
+    const pos = getPosition();
+    if (pos.latitude === undefined || pos.longitude === undefined) return;
+    if (haversineKm(lastLat, lastLon, pos.latitude, pos.longitude) >= MOVE_REFRESH_KM) {
+      void tick();
+    }
+  }, MOVE_CHECK_MS);
 
   void tick();
 
@@ -218,6 +251,7 @@ export function startWeatherPoller(
     stop: () => {
       stopped = true;
       clearTimeout(timer);
+      clearInterval(moveTimer);
     },
   };
 }

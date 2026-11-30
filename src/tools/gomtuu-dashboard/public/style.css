@@ -180,8 +180,12 @@ header {
 .wx-top-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .wx-cond { font-size: 0.86rem; font-weight: 600; color: var(--ink); }
 .wx-feels { font-size: 0.72rem; color: var(--ink-dim); }
-.wx-wind { display: flex; align-items: center; gap: 6px; font-size: 0.74rem; color: var(--ink-dim); }
+.wx-wind { display: flex; align-items: center; gap: 6px; font-size: 0.74rem; color: var(--ink-dim); flex-wrap: wrap; }
 .wx-wind .v { color: var(--ink); font-family: "IBM Plex Mono", monospace; font-weight: 600; }
+.wx-wind-src { color: var(--ink-mute); font-size: 0.68rem; }
+.wx-wind-eff { font-size: 0.72rem; color: var(--ink-dim); margin-top: -4px; }
+.wx-wind-eff:empty { display: none; }
+.wx-wind-eff .v { color: var(--ink); font-family: "IBM Plex Mono", monospace; font-weight: 600; }
 .wx-wind-arrow { width: 14px; height: 14px; color: var(--ink-dim); flex: 0 0 auto; }
 .wx-forecast { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 12px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.05); }
 .wx-day { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 0.68rem; color: var(--ink-dim); }

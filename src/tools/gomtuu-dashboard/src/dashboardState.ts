@@ -7,14 +7,16 @@ import { createNowPlayingState } from "./pandoraState.js";
 import { coarsenPosition, createPositionState } from "./positionState.js";
 import { createSolarPeakStore, summarizeSolarPeak, type SolarPeakStore } from "./solarPeak.js";
 import { createStarlinkStore, starlinkTelemetry, summarizeStarlink, type StarlinkStore } from "./starlinkState.js";
-import type { ConnectivityState, DashboardSnapshot, EnergyFlows, NowPlayingState, PositionState, WeatherState } from "./types.js";
+import type { ConnectivityState, DashboardSnapshot, EnergyFlows, NowPlayingState, PositionState, WeatherState, WindSensorState } from "./types.js";
 import { createVictronStore, summarizePower, type VictronStore } from "./victronState.js";
+import { applyWindSensorOverlay, createWindSensorState } from "./windSensor.js";
 
 export interface DashboardStores {
   victron: VictronStore;
   nowPlaying: NowPlayingState;
   position: PositionState;
   weather: WeatherState;
+  windSensor: WindSensorState;
   connectivity: ConnectivityState;
   powerHistory: PowerHistory;
   connectivityHistory: ConnectivityHistory;
@@ -32,6 +34,7 @@ export function createDashboardStores(
     nowPlaying: createNowPlayingState(),
     position: createPositionState(),
     weather: {},
+    windSensor: createWindSensorState(),
     connectivity: createConnectivityState(),
     powerHistory,
     connectivityHistory: createConnectivityHistory(),
@@ -58,7 +61,7 @@ export function buildSnapshot(stores: DashboardStores, now: number = Date.now())
     },
     nowPlaying: stores.nowPlaying,
     position: stores.position,
-    weather: stores.weather,
+    weather: applyWindSensorOverlay(stores.weather, stores.windSensor, now),
     connectivity: {
       targets: stores.connectivity.targets,
       summary: connectivitySummary,
@@ -83,7 +86,7 @@ export function buildSnapshot(stores: DashboardStores, now: number = Date.now())
  * (`tailscale serve`, tailnet-only) for anyone who actually needs position.
  */
 export function redactPositionForPublic(snapshot: DashboardSnapshot): DashboardSnapshot {
-  const { sourceLatitude, sourceLongitude, ...weatherWithoutSource } = snapshot.weather;
+  const { sourceLatitude, sourceLongitude, windStation, ...weatherWithoutSource } = snapshot.weather;
   const { ssid: _ssid, signalDbm: _sig, apClients: _ap, ...connectivityWithoutSsid } = snapshot.connectivity;
   return {
     ...snapshot,
