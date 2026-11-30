@@ -889,8 +889,8 @@ function formatAltTick(ft) {
  * altitude in meters (defaults to 0 when missing).
  */
 export function buildAltitudeTapeSvg(altitudeM) {
-  const m = altitudeM !== undefined && Number.isFinite(altitudeM) ? altitudeM : 0;
-  const altFt = Math.round(metersToFeet(m));
+  const known = altitudeM !== undefined && Number.isFinite(altitudeM);
+  const altFt = known ? Math.round(metersToFeet(altitudeM)) : 0;
   const cy = 130;
   const pxPerFt = 0.14;
   const minTick = Math.floor((altFt - 1000) / 100) * 100;
@@ -913,12 +913,14 @@ export function buildAltitudeTapeSvg(altitudeM) {
     }
   }
 
-  const fontSize = Math.abs(altFt) >= 10000 ? "8.5" : "9.5";
+  const label = known ? String(altFt) : "—";
+  const ariaLabel = known ? `Altitude ${altFt} ft` : "Altitude unknown";
+  const fontSize = known && Math.abs(altFt) >= 10000 ? "8.5" : "9.5";
   return `
-    <svg class="wx-alt-svg" viewBox="0 0 44 260" preserveAspectRatio="xMidYMid slice" aria-label="Altitude ${altFt} ft">
+    <svg class="wx-alt-svg" viewBox="0 0 44 260" preserveAspectRatio="xMidYMid slice" aria-label="${ariaLabel}">
       ${marks.join("")}
       <polygon points="4,130 9,118 43,118 43,142 9,142" fill="#0d1117" stroke="var(--position)" stroke-width="1.2" />
-      <text x="26" y="126" text-anchor="middle" dominant-baseline="central" fill="var(--ink)" font-family="'IBM Plex Mono', monospace" font-size="${fontSize}" font-weight="700">${altFt}</text>
+      <text x="26" y="126" text-anchor="middle" dominant-baseline="central" fill="var(--ink)" font-family="'IBM Plex Mono', monospace" font-size="${fontSize}" font-weight="700">${label}</text>
       <text x="26" y="137" text-anchor="middle" dominant-baseline="central" fill="var(--ink-mute)" font-family="'IBM Plex Mono', monospace" font-size="7" font-weight="500">ft</text>
     </svg>
   `;

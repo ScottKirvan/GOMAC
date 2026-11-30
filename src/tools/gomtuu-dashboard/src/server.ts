@@ -3,9 +3,11 @@ import { createServer, type Server } from "node:http";
 import { dirname, extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { DashboardConfig } from "./config.js";
-import type { LiveStream } from "./liveStream.js";
+import { redactPositionForPublic } from "./dashboardState.js";
+import { buildLiveUpdate, createLiveStream, type LiveStream } from "./liveStream.js";
 import type { Logger } from "./logger.js";
-import type { DashboardSnapshot } from "./types.js";
+import { coarsenPosition } from "./positionState.js";
+import type { DashboardSnapshot, EnergyFlows, PositionState, PowerSummary } from "./types.js";
 
 const CONTENT_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -41,8 +43,14 @@ export interface DashboardServer {
   close(): Promise<void>;
 }
 
-function createHandler(getSnapshot: () => DashboardSnapshot, liveStream: LiveStream) {
+function createHandler(getSnapshot: () => DashboardSnapshot, liveStream: LiveStream, overrideConfigJs?: string) {
   return (req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse): void => {
+    const reqPath = (req.url ?? "/").split("?")[0]!;
+    if (overrideConfigJs !== undefined && reqPath === "/config.js") {
+      res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" });
+      res.end(overrideConfigJs);
+      return;
+    }
     if (req.url === "/stream") {
       liveStream.handle(req, res);
       return;
@@ -60,7 +68,7 @@ function createHandler(getSnapshot: () => DashboardSnapshot, liveStream: LiveStr
       res.end(JSON.stringify(getSnapshot()));
       return;
     }
-    serveStatic((req.url ?? "/").split("?")[0]!, res);
+    serveStatic(reqPath, res);
   };
 }
 
@@ -88,9 +96,10 @@ export function startServer(
   getPublicSnapshot: () => DashboardSnapshot,
   liveStream: LiveStream,
   publicLiveStream: LiveStream,
+  overrideConfigJs?: string,
 ): DashboardServer {
-  const httpServer = createServer(createHandler(getPublicSnapshot, publicLiveStream));
-  const privateServer = createServer(createHandler(getSnapshot, liveStream));
+  const httpServer = createServer(createHandler(getPublicSnapshot, publicLiveStream, overrideConfigJs));
+  const privateServer = createServer(createHandler(getSnapshot, liveStream, overrideConfigJs));
 
   httpServer.listen(config.http.port, config.http.host, () => {
     logger.info(`public (approximate position) dashboard listening at http://${config.http.host}:${config.http.port}`);
@@ -112,4 +121,43 @@ export function startServer(
       ]).then(() => undefined);
     },
   };
+}
+
+export interface DashboardDataSource {
+  getSnapshot: () => DashboardSnapshot;
+  getLiveFields: () => { power: PowerSummary; position: PositionState; flows?: EnergyFlows };
+}
+
+/**
+ * Shared server composition used by production (`index.ts`), `dev:mock`, and
+ * E2E tests so public redaction and dual-port stream wiring are tested as one.
+ */
+export function createDashboardServer(
+  config: DashboardConfig,
+  logger: Logger,
+  source: DashboardDataSource,
+  overrideConfigJs?: string,
+): DashboardServer {
+  const liveStreamOptions = { ...config.liveStream, logger };
+  return startServer(
+    config,
+    logger,
+    source.getSnapshot,
+    () => redactPositionForPublic(source.getSnapshot()),
+    createLiveStream({
+      ...liveStreamOptions,
+      getUpdate: () => {
+        const f = source.getLiveFields();
+        return buildLiveUpdate(f.power, f.position, f.flows);
+      },
+    }),
+    createLiveStream({
+      ...liveStreamOptions,
+      getUpdate: () => {
+        const f = source.getLiveFields();
+        return buildLiveUpdate(f.power, coarsenPosition(f.position), f.flows);
+      },
+    }),
+    overrideConfigJs,
+  );
 }

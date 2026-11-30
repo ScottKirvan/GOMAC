@@ -55,7 +55,13 @@ changes.
 
 ```
 npm install
-npm run dev       # tsx, reads MQTT_HOST/MQTT_PORT/HTTP_PORT from env, defaults to 127.0.0.1:1883 / :8090
+npm run dev           # tsx, reads MQTT_HOST/MQTT_PORT/HTTP_PORT from env, defaults to 127.0.0.1:1883 / :8090
+npm run dev:mock      # local mock server on :8190 / :8191 with same-origin config.js (no MQTT needed)
+npm run typecheck     # tsc --noEmit (src/)
+npm run typecheck:e2e # tsc -p tsconfig.e2e.json --noEmit (dev/ + e2e/)
+npm test              # vitest unit/integration suite
+npx playwright install --only-shell chromium
+npm run test:e2e      # Playwright Chromium E2E suite (desktop + mobile viewports)
 ```
 
 Mosquitto on TheFlea is currently bound to `127.0.0.1` only (see

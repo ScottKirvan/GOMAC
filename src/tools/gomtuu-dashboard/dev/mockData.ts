@@ -1,4 +1,4 @@
-import type { DashboardSnapshot } from "./types.js";
+import type { DashboardSnapshot } from "../src/types.js";
 
 /**
  * Deterministic, realistic telemetry fixture for Playwright E2E tests and
@@ -79,7 +79,7 @@ export function createMockSnapshot(now: number = Date.now()): DashboardSnapshot 
       longitude: -75.1635,
       accuracyM: 6,
       altitudeM: 12.5,
-      speedMps: 11.176, // ~25 mph
+      speedMps: 11.176,
       courseDeg: 90,
       updatedAt: now - 2_000,
     },
@@ -124,14 +124,20 @@ export function createMockSnapshot(now: number = Date.now()): DashboardSnapshot 
     starlink: {
       available: true,
       state: "CONNECTED",
+      state1m: "CONNECTED",
       latencyMs: 38,
+      latencyMs1m: 38,
       pingDropPct: 0,
+      pingDropPct1m: 0,
       downlinkMbps: 142,
       uplinkMbps: 18,
       obstructedPct: 0.4,
       currentlyObstructed: false,
       heating: false,
       updateRebootReady: false,
+      outages15mCount: 0,
+      outages15mS: 0,
+      outages15mByCause: {},
       downloadTodayMb: 2048,
       uploadTodayMb: 512,
       history: [
