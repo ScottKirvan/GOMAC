@@ -1,3 +1,9 @@
+import { EventEmitter } from "node:events";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { PassThrough } from "node:stream";
+import { fileURLToPath } from "node:url";
+import type { ChildProcess } from "node:child_process";
 import { describe, expect, it, vi } from "vitest";
 import {
   agyApiError,
@@ -5,21 +11,23 @@ import {
   agyPermissionArgs,
   agyPromptLine,
   buildAgySpawnArgs,
-  collapseEffortVariants,
   createAgyStreamHandler,
   isAgyAgentRejection,
   isAgyDenialNotice,
+  isAgyPermissionModeAllowed,
   parseAgyModels,
+  parseAgyStream,
   parseCliCapabilities,
   resetAgyAgentRejection,
-  splitEffortVariant,
 } from "../src/backends/antigravity.js";
-import type { CliCapabilities, StreamCallbacks } from "../src/backends/types.js";
+import type { CliCapabilities, PermissionMode, StreamCallbacks } from "../src/backends/types.js";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const FIXTURES_DIR = join(__dirname, "fixtures", "agy-1.5.18");
 
 const FULL_CAPS: CliCapabilities = {
   version: "1.5.18",
-  flags: new Set(["--agent", "--model", "--effort", "--mode", "--conversation"]),
-  effortLevels: ["low", "medium", "high", "xhigh"],
+  flags: new Set(["--agent", "--model", "--mode", "--conversation"]),
   agentDefinitions: true,
 };
 
@@ -28,7 +36,6 @@ function makeCallbacks() {
     texts: [] as string[],
     previews: [] as string[],
     thoughts: [] as string[],
-    rawLines: [] as string[],
     tools: [] as Array<{ tool: string; input: unknown; id: string }>,
     toolResults: [] as Array<{ id: string; content: string }>,
     denials: [] as unknown[],
@@ -40,7 +47,6 @@ function makeCallbacks() {
     onText: (d) => events.texts.push(d),
     onTextPreview: (b) => events.previews.push(b),
     onThought: (d) => events.thoughts.push(d),
-    onRawLine: (l) => events.rawLines.push(l),
     onToolCall: (tool, input, id) => events.tools.push({ tool, input, id }),
     onToolResult: (id, content) => events.toolResults.push({ id, content }),
     onApiError: (err) => events.apiErrors.push(err),
@@ -50,6 +56,15 @@ function makeCallbacks() {
     onError: (e) => events.errors.push(e),
   };
   return { cb, events };
+}
+
+function replayFixture(file: string, cb: StreamCallbacks, expectedMode?: PermissionMode) {
+  const handler = createAgyStreamHandler(cb, expectedMode);
+  const raw = readFileSync(join(FIXTURES_DIR, file), "utf8");
+  for (const line of raw.split(/\r?\n/)) {
+    if (line.trim()) handler.handle(JSON.parse(line) as Record<string, unknown>);
+  }
+  return handler.finish();
 }
 
 describe("agyPermissionArgs & agyConversationAgent", () => {
@@ -73,7 +88,6 @@ describe("buildAgySpawnArgs", () => {
       permissionMode: "standard",
       agent: "gomac-tourguide",
       model: "gemini-4-neon-medium",
-      effort: "medium",
       capabilities: FULL_CAPS,
     });
     expect(turn1).toEqual([
@@ -86,16 +100,14 @@ describe("buildAgySpawnArgs", () => {
       "--mode",
       "accept-edits",
       "--model",
-      "gemini-4-neon",
-      "--effort",
-      "medium",
+      "gemini-4-neon-medium",
     ]);
 
     const resumed = buildAgySpawnArgs({
       resumeSessionId: "conv-123",
       permissionMode: "full",
       agent: "gomac-tourguide",
-      model: "gemini-4-neon",
+      model: "gemini-4-neon-medium",
       capabilities: FULL_CAPS,
     });
     expect(resumed).toEqual([
@@ -105,162 +117,124 @@ describe("buildAgySpawnArgs", () => {
       "stream-json",
       "--dangerously-skip-permissions",
       "--model",
-      "gemini-4-neon",
+      "gemini-4-neon-medium",
       "--conversation",
       "conv-123",
     ]);
   });
 });
 
-describe("agyPromptLine & model parsing (agy 1.5.18 fixture)", () => {
-  it("formats NDJSON stdin prompt line", () => {
+describe("recorded agy 1.5.18 fixtures", () => {
+  it("formats NDJSON stdin prompt line and parses models", () => {
     expect(agyPromptLine("What river is this?")).toBe(
       '{"event":"user","message":{"role":"user","content":"What river is this?"}}\n',
     );
-  });
-
-  it("parses and collapses agy 1.5.18 models output", () => {
-    const fixture = [
-      "Fetching available models...",
-      "gemini-4-neon-high\tGemini 4 Neon (High)",
-      "gemini-4-neon-xhigh\tGemini 4 Neon (XHigh)",
-      "gemini-4-neon-medium\tGemini 4 Neon (Medium)",
-      "gemini-4-neon-low\tGemini 4 Neon (Low)",
-      "gemini-4-carbon-medium\tGemini 4 Carbon (Medium)",
-    ].join("\n");
-
-    const parsed = parseAgyModels(fixture);
-    expect(parsed).toHaveLength(5);
-    expect(splitEffortVariant("gemini-4-neon-xhigh")).toEqual({
-      base: "gemini-4-neon",
-      effort: "xhigh",
-    });
-
-    const collapsed = collapseEffortVariants(parsed);
-    expect(collapsed).toEqual([
-      {
-        id: "gemini-4-neon",
-        displayName: "Gemini 4 Neon",
-        description: "",
-        effortLevels: ["low", "medium", "high", "xhigh"],
-      },
-      {
-        id: "gemini-4-carbon",
-        displayName: "Gemini 4 Carbon",
-        description: "",
-        effortLevels: ["medium"],
-      },
-    ]);
-  });
-
-  it("extracts version and flags from help/version output", () => {
-    const caps = parseCliCapabilities(
-      "Usage: agy --agent <name> --mode <m> --effort <e> (low,medium,high,xhigh)",
-      "1.5.18",
+    const models = parseAgyModels(
+      "Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-neon-xhigh\tGemini 4 Neon (XHigh)\n",
     );
-    expect(caps.version).toBe("1.5.18");
-    expect(caps.flags.has("--agent")).toBe(true);
-    expect(caps.effortLevels).toEqual(["low", "medium", "high", "xhigh"]);
+    expect(models).toHaveLength(2);
+    expect(parseCliCapabilities("Usage: agy --agent <name> --mode <m>", "1.5.18").version).toBe("1.5.18");
   });
-});
 
-describe("createAgyStreamHandler (stream-json fixture)", () => {
-  it("streams thoughts, tool calls, previews, final text, and usage", () => {
+  it("replays recorded normal-turn.jsonl", () => {
     const { cb, events } = makeCallbacks();
-    const handler = createAgyStreamHandler(cb);
-
-    handler.handle({ event: "init", conversation_id: "conv-abc" });
-    handler.handle({
-      event: "step_update",
-      step_update: { step_index: 0, step_type: "thought", state: "ACTIVE", text_delta: "Checking GPS..." },
-    });
-    handler.handle({
-      event: "step_update",
-      step_update: {
-        step_index: 1,
-        step_type: "tool",
-        state: "ACTIVE",
-        tool_name: "search_web",
-        tool_info: { parameters: { query: "Saint Lawrence River" } },
-      },
-    });
-    handler.handle({
-      event: "step_update",
-      step_update: {
-        step_index: 1,
-        step_type: "tool",
-        state: "DONE",
-        tool_name: "search_web",
-        tool_info: { output: "Found Saint Lawrence River" },
-      },
-    });
-    handler.handle({
-      event: "step_update",
-      step_update: { step_index: 2, step_type: "agent_response", state: "ACTIVE", text_delta: "You are near " },
-    });
-    handler.handle({
-      event: "step_update",
-      step_update: {
-        step_index: 2,
-        step_type: "agent_response",
-        state: "DONE",
-        text_delta: "the Saint Lawrence River.",
-        usage: { input_tokens: 100, cache_read_tokens: 20, output_tokens: 15 },
-      },
-    });
-    handler.handle({
-      event: "result",
-      result: { status: "SUCCESS", conversation_id: "conv-abc" },
-    });
-
-    expect(events.thoughts).toEqual(["Checking GPS..."]);
-    expect(events.tools).toEqual([
-      { tool: "search_web", input: { query: "Saint Lawrence River" }, id: "conv-abc:1" },
-    ]);
-    expect(events.toolResults).toEqual([{ id: "conv-abc:1", content: "Found Saint Lawrence River" }]);
-    expect(events.previews).toEqual(["You are near ", ""]);
-    expect(events.texts).toEqual(["You are near the Saint Lawrence River."]);
-    expect(events.usages).toEqual([{ inputTokens: 100, cacheReadTokens: 20, outputTokens: 15 }]);
-    expect(handler.finish()).toEqual({
-      sessionId: "conv-abc",
-      clean: true,
-      errorReported: false,
-      resultSeen: true,
-    });
+    const res = replayFixture("normal-turn.jsonl", cb);
+    expect(res.clean).toBe(true);
+    expect(res.sessionId).toBeTruthy();
+    expect(events.texts.join("")).toContain("OK");
+    expect(events.usages.length).toBeGreaterThanOrEqual(1);
   });
 
-  it("reports permission denials and agent rejections cleanly", () => {
+  it("replays recorded tool-call.jsonl", () => {
+    const { cb, events } = makeCallbacks();
+    const res = replayFixture("tool-call.jsonl", cb);
+    expect(res.clean).toBe(true);
+    expect(events.tools.length).toBeGreaterThanOrEqual(1);
+    expect(events.tools[0]?.tool).toBe("run_command");
+    expect(events.toolResults[0]?.content).toContain("hi");
+  });
+
+  it("replays recorded invalid-model-error.jsonl", () => {
+    const { cb, events } = makeCallbacks();
+    const res = replayFixture("invalid-model-error.jsonl", cb);
+    expect(res.clean).toBe(false);
+    expect(events.apiErrors).toHaveLength(1);
+    expect((events.apiErrors[0] as { errorCode: string }).errorCode).toBe("agy_invalid_model");
+  });
+
+  it("replays synthetic-denial.jsonl (synthetic fixture)", () => {
     resetAgyAgentRejection();
     const { cb, events } = makeCallbacks();
-    const handler = createAgyStreamHandler(cb);
-
-    handler.handle({ event: "init", conversation_id: "conv-bad" });
-    handler.handle({
-      event: "step_update",
-      step_update: {
-        step_index: 0,
-        step_type: "tool",
-        state: "ERROR",
-        tool_name: "run_command",
-        tool_info: {
-          parameters: { CommandLine: "ls" },
-          error: { message: 'permission check failed for "command"' },
-        },
-      },
-    });
-    handler.handle({
-      event: "result",
-      result: { status: "ERROR", error: 'unknown agent "gomac-tourguide"' },
-    });
-
+    const res = replayFixture("synthetic-denial.jsonl", cb);
+    expect(res.clean).toBe(false);
+    expect(res.sessionId).toBeUndefined();
     expect(events.denials).toEqual([{ tool: "run_command", input: { CommandLine: "ls" } }]);
     expect(events.apiErrors).toHaveLength(1);
-    expect(isAgyAgentRejection('unknown agent "gomac-tourguide"')).toBe(true);
-    expect(handler.finish().sessionId).toBeUndefined();
   });
 
-  it("classifies denial notices and auth failures", () => {
+  it("rejects raw always-proceed fixtures in readonly/standard and fails closed on missing permission_mode", () => {
+    for (const file of ["normal-turn.jsonl", "tool-call.jsonl"] as const) {
+      for (const mode of ["readonly", "standard"] as const) {
+        const { cb, events } = makeCallbacks();
+        const res = replayFixture(file, cb, mode);
+        expect(res.clean).toBe(false);
+        expect(res.permissionMismatch).toBe(true);
+        expect(events.errors[0]).toContain("Permission mode mismatch");
+      }
+      const fullRes = replayFixture(file, makeCallbacks().cb, "full");
+      expect(fullRes.clean).toBe(true);
+      expect(fullRes.permissionMismatch).toBe(false);
+    }
+
+    // Matching case: request-review passes in readonly and standard.
+    expect(isAgyPermissionModeAllowed("readonly", "request-review")).toBe(true);
+    expect(isAgyPermissionModeAllowed("standard", "request-review")).toBe(true);
+    // Missing init.permission_mode fails closed in every mode.
+    expect(isAgyPermissionModeAllowed("readonly", undefined)).toBe(false);
+    expect(isAgyPermissionModeAllowed("standard", undefined)).toBe(false);
+    expect(isAgyPermissionModeAllowed("full", undefined)).toBe(false);
+  });
+
+  it("surfaces downstream callback exceptions in parseAgyStream instead of swallowing them", () => {
+    const stdout = new PassThrough();
+    const stderr = new PassThrough();
+    const proc = new EventEmitter() as unknown as ChildProcess;
+    (proc as unknown as { stdout: PassThrough; stderr: PassThrough }).stdout = stdout;
+    (proc as unknown as { stdout: PassThrough; stderr: PassThrough }).stderr = stderr;
+
+    const errors: string[] = [];
+    let doneCalled = false;
+
+    parseAgyStream(proc, {
+      onText: () => {
+        throw new Error("downstream boom");
+      },
+      onToolCall: vi.fn(),
+      onPermissionDenied: vi.fn(),
+      onUsage: vi.fn(),
+      onError: (e) => errors.push(e),
+      onDone: () => {
+        doneCalled = true;
+      },
+    });
+
+    stdout.write("non-json line ignored\n");
+    stdout.write(
+      `${JSON.stringify({
+        event: "step_update",
+        step_update: { step_index: 0, step_type: "agent_response", state: "DONE", text_delta: "hi" },
+      })}\n`,
+    );
+    stdout.end();
+    proc.emit("close", 0);
+
+    expect(errors).toContain("downstream boom");
+    expect(doneCalled).toBe(true);
+  });
+
+  it("classifies denial notices, agent rejections, and auth failures", () => {
     expect(isAgyDenialNotice('a tool required the "command" permission that headless mode cannot prompt for')).toBe(true);
+    expect(isAgyAgentRejection('unknown agent "gomac-tourguide"')).toBe(true);
     expect(agyApiError("error: Not logged in").errorCode).toBe("agy_auth");
   });
 });

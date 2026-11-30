@@ -48,7 +48,7 @@ export interface AgentProfileConfig {
 export const DEFAULT_AGENT_CONFIG: AgentProfileConfig = {
   vehicleName: "Gomtuu",
   vehicleDesc: "configured camper van",
-  workspaceDir: "/var/lib/gomac-tourguide",
+  workspaceDir: "/var/lib/gomac-tourguide/workspace",
 };
 
 /**

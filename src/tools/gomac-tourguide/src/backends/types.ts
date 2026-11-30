@@ -31,14 +31,12 @@ export interface ApiError {
 export interface CliCapabilities {
   version: string | null;
   flags: ReadonlySet<string>;
-  effortLevels: readonly string[];
   agentDefinitions: boolean;
 }
 
 export const UNKNOWN_CAPABILITIES: CliCapabilities = {
   version: null,
   flags: new Set(),
-  effortLevels: [],
   agentDefinitions: false,
 };
 
@@ -46,14 +44,12 @@ export interface ModelOption {
   id: string;
   displayName: string;
   description: string;
-  effortLevels?: string[];
 }
 
 export interface StreamCallbacks {
   onText: (delta: string) => void;
   onTextPreview?: (blockText: string) => void;
   onThought?: (delta: string) => void;
-  onRawLine?: (line: string) => void;
   onToolCall: (tool: string, input: unknown, toolUseId: string) => void;
   onToolResult?: (toolUseId: string, content: string) => void;
   onApiError?: (err: ApiError) => void;
@@ -71,7 +67,6 @@ export interface TurnOptions {
   resumeSessionId?: string;
   permissionMode?: PermissionMode;
   model?: string;
-  effort?: string;
   capabilities?: CliCapabilities;
   agent?: string;
 }

@@ -23,11 +23,11 @@ describe("agyAgents", () => {
     const md = agyAgentDefinition({
       vehicleName: "TestVan",
       vehicleDesc: "camper prototype",
-      workspaceDir: "/var/lib/gomac-tourguide",
+      workspaceDir: "/var/lib/gomac-tourguide/workspace",
     });
     expect(md).toContain("name: gomac-tourguide");
     expect(md).toContain("TestVan (camper prototype)");
-    expect(md).toContain("/var/lib/gomac-tourguide");
+    expect(md).toContain("/var/lib/gomac-tourguide/workspace");
     expect(md).toContain("@@GOMAC");
   });
 
