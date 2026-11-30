@@ -8,20 +8,27 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && npm run build:vendor",
+    "build:vendor": "node scripts/copy-vendor.mjs",
     "sync:agent": "node scripts/sync-agent.mjs",
     "test": "vitest run",
+    "test:e2e": "playwright test",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"
   },
+  "dependencies": {
+    "dompurify": "^3.3.1",
+    "leaflet": "^1.9.4",
+    "marked": "^17.0.5",
+    "mqtt": "^5.16.1",
+    "tz-lookup": "^6.1.25",
+    "yaml": "^2.8.3"
+  },
   "devDependencies": {
+    "@playwright/test": "^1.59.1",
     "@types/node": "^22.15.0",
+    "tsx": "^4.21.0",
     "typescript": "^5.9.3",
     "vitest": "^3.2.4"
-  },
-  "dependencies": {
-    "mqtt": "^5.17.0",
-    "tz-lookup": "^6.1.25",
-    "yaml": "^2.9.1"
   }
 }

@@ -1,0 +1,545 @@
+(() => {
+  const chatStream = document.getElementById("chat-stream");
+  const gpsPill = document.getElementById("gps-pill");
+  const statusPill = document.getElementById("status-pill");
+  const offlineBanner = document.getElementById("offline-banner");
+  const authBanner = document.getElementById("auth-banner");
+  const resetBtn = document.getElementById("reset-btn");
+  const skillChips = document.getElementById("skill-chips");
+  const slashMenu = document.getElementById("slash-menu");
+  const paramForm = document.getElementById("param-form");
+  const paramTitle = document.getElementById("param-title");
+  const paramFields = document.getElementById("param-fields");
+  const paramCancel = document.getElementById("param-cancel");
+  const modeSelect = document.getElementById("mode-select");
+  const modelSelect = document.getElementById("model-select");
+  const audioToggle = document.getElementById("audio-toggle");
+  const composer = document.getElementById("composer");
+  const promptInput = document.getElementById("prompt-input");
+  const sendBtn = document.getElementById("send-btn");
+  const stopBtn = document.getElementById("stop-btn");
+  const toastArea = document.getElementById("toast-area");
+
+  let isOnline = true;
+  let agyAuth = "ok";
+  let turnActive = false;
+  let skills = [];
+  let pendingSkill = null;
+  let activeBubble = null;
+  let activeBodyEl = null;
+  let activeThoughtEl = null;
+  let activeToolsEl = null;
+  let activeRawText = "";
+  let activePreviewText = "";
+  let sseInitialized = false;
+
+  function renderMarkdownSafe(md) {
+    const rawHtml = window.marked ? window.marked.parse(md || "") : String(md || "");
+    return window.DOMPurify
+      ? window.DOMPurify.sanitize(rawHtml, {
+          ALLOWED_URI_REGEXP: /^https?:/i,
+        })
+      : rawHtml;
+  }
+
+  function safeHttpUrl(url) {
+    if (typeof url !== "string") return null;
+    const trimmed = url.trim();
+    return /^https?:\/\/\S+$/i.test(trimmed) ? trimmed : null;
+  }
+
+  function showToast(message, durationMs = 4000) {
+    const el = document.createElement("div");
+    el.className = "toast";
+    el.textContent = String(message || "");
+    toastArea.appendChild(el);
+    setTimeout(() => el.remove(), Number(durationMs) || 4000);
+  }
+
+  const AUDIO_KEY = "gomac_audio_enabled";
+  audioToggle.checked = localStorage.getItem(AUDIO_KEY) === "true";
+  audioToggle.addEventListener("change", () => {
+    localStorage.setItem(AUDIO_KEY, String(audioToggle.checked));
+  });
+
+  function setStatus(status) {
+    isOnline = Boolean(status.online);
+    if (status.agyAuth) agyAuth = status.agyAuth;
+    turnActive = Boolean(status.turnActive);
+
+    statusPill.textContent = isOnline ? "Online" : "Offline";
+    statusPill.className = `pill ${isOnline ? "pill-online" : "pill-offline"}`;
+    offlineBanner.classList.toggle("hidden", isOnline);
+    authBanner.classList.toggle("hidden", agyAuth !== "failed");
+
+    if (status.gps && typeof status.gps.latitude === "number" && !status.gps.stale) {
+      gpsPill.textContent = `GPS: ${status.gps.latitude.toFixed(3)}, ${status.gps.longitude.toFixed(3)}`;
+    } else {
+      gpsPill.textContent = "GPS: --";
+    }
+
+    if (status.permissionMode) modeSelect.value = status.permissionMode;
+    if (status.activeModel) modelSelect.value = status.activeModel;
+
+    sendBtn.disabled = !isOnline || turnActive;
+    sendBtn.classList.toggle("hidden", turnActive);
+    stopBtn.classList.toggle("hidden", !turnActive);
+  }
+
+  function appendStepDetails(container, title, bodyText, beforeEl = null) {
+    const details = document.createElement("details");
+    details.className = "step-details";
+    const summary = document.createElement("summary");
+    summary.textContent = title;
+    const pre = document.createElement("pre");
+    pre.textContent = bodyText;
+    details.append(summary, pre);
+    if (beforeEl) container.insertBefore(details, beforeEl);
+    else container.appendChild(details);
+    return details;
+  }
+
+  function renderBridgeAction(container, action, { passive = false } = {}) {
+    if (!action || typeof action.action !== "string") return;
+
+    if (action.action === "show-notice") {
+      if (!passive) showToast(action.message, action.durationMs);
+      return;
+    }
+
+    if (action.action === "speak") {
+      if (!passive && audioToggle.checked && typeof action.text === "string" && "speechSynthesis" in window) {
+        window.speechSynthesis.speak(new SpeechSynthesisUtterance(action.text));
+      }
+      return;
+    }
+
+    if (action.action === "show-place-card") {
+      const card = document.createElement("div");
+      card.className = "bridge-card";
+      const title = document.createElement("strong");
+      title.textContent = String(action.name || "Place");
+      card.appendChild(title);
+      if (action.category) {
+        const cat = document.createElement("div");
+        cat.textContent = String(action.category);
+        card.appendChild(cat);
+      }
+      if (action.summary) {
+        const sum = document.createElement("p");
+        sum.textContent = String(action.summary);
+        card.appendChild(sum);
+      }
+      const safeUrl = safeHttpUrl(action.url);
+      if (safeUrl) {
+        const a = document.createElement("a");
+        a.className = "bridge-link";
+        a.href = safeUrl;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.textContent = "Open link";
+        card.appendChild(a);
+      }
+      container.appendChild(card);
+      return;
+    }
+
+    if (action.action === "show-map-pin") {
+      const lat = Number(action.lat);
+      const lon = Number(action.lon);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+
+      const card = document.createElement("div");
+      card.className = "bridge-card";
+      const label = document.createElement("strong");
+      label.textContent = String(action.label || `${lat.toFixed(4)}, ${lon.toFixed(4)}`);
+      card.appendChild(label);
+
+      if (action.note) {
+        const noteEl = document.createElement("p");
+        noteEl.textContent = String(action.note);
+        card.appendChild(noteEl);
+      }
+
+      const osmLink = document.createElement("a");
+      osmLink.className = "bridge-link";
+      osmLink.href = `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=14/${lat}/${lon}`;
+      osmLink.target = "_blank";
+      osmLink.rel = "noopener noreferrer";
+      osmLink.textContent = `Open map (${lat.toFixed(4)}, ${lon.toFixed(4)})`;
+      card.appendChild(osmLink);
+
+      if (isOnline && window.L) {
+        const mapEl = document.createElement("div");
+        mapEl.className = "map-box";
+        card.appendChild(mapEl);
+        requestAnimationFrame(() => {
+          const map = window.L.map(mapEl).setView([lat, lon], 14);
+          window.L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+            attribution: "&copy; OpenStreetMap contributors",
+          }).addTo(map);
+          window.L.marker([lat, lon]).addTo(map).bindPopup(label.textContent);
+        });
+      }
+      container.appendChild(card);
+      return;
+    }
+
+    if (action.action === "request-permission") {
+      const card = document.createElement("div");
+      card.className = "bridge-card";
+      const msg = document.createElement("p");
+      msg.textContent = `Permission requested for ${String(action.tool || "elevated tools")}: ${String(action.reason || "")}`;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn-primary";
+      if (passive) {
+        btn.textContent = "Permission offer expired";
+        btn.disabled = true;
+      } else {
+        btn.textContent = "Switch to Full access";
+        btn.addEventListener("click", async () => {
+          await fetch("/api/chat/settings", {
+            method: "PATCH",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ permissionMode: "full" }),
+          });
+          modeSelect.value = "full";
+          btn.disabled = true;
+          showToast("Switched to Full access");
+        });
+      }
+      card.append(msg, btn);
+      container.appendChild(card);
+    }
+  }
+
+  function appendUserBubble(text) {
+    const el = document.createElement("div");
+    el.className = "msg msg-user";
+    el.textContent = text;
+    chatStream.appendChild(el);
+    chatStream.scrollTop = chatStream.scrollHeight;
+  }
+
+  function startAssistantBubble() {
+    const el = document.createElement("div");
+    el.className = "msg msg-assistant";
+    const body = document.createElement("div");
+    body.className = "msg-body";
+    el.appendChild(body);
+    chatStream.appendChild(el);
+    activeBubble = el;
+    activeBodyEl = body;
+    activeThoughtEl = null;
+    activeToolsEl = null;
+    activeRawText = "";
+    activePreviewText = "";
+    chatStream.scrollTop = chatStream.scrollHeight;
+    return { el, body };
+  }
+
+  function renderTurn(turn) {
+    if (turn.role === "user") {
+      appendUserBubble(turn.content);
+      return;
+    }
+    const { el, body } = startAssistantBubble();
+    if (turn.thought) {
+      appendStepDetails(el, "Thinking", turn.thought, body);
+    }
+    if (Array.isArray(turn.lookups) && turn.lookups.length) {
+      appendStepDetails(el, `Lookups (${turn.lookups.length})`, JSON.stringify(turn.lookups, null, 2), body);
+    }
+    if (Array.isArray(turn.toolCalls) && turn.toolCalls.length) {
+      appendStepDetails(el, `Tools (${turn.toolCalls.length})`, turn.toolCalls.map((t) => t.tool).join(", "), body);
+    }
+    body.innerHTML = renderMarkdownSafe(turn.content);
+    if (turn.usage) {
+      const u = turn.usage;
+      const metaEl = document.createElement("div");
+      metaEl.className = "step-details";
+      metaEl.textContent = `Tokens: ${u.inputTokens} in / ${u.outputTokens} out`;
+      el.appendChild(metaEl);
+    }
+    if (Array.isArray(turn.bridgeActions)) {
+      for (const action of turn.bridgeActions) {
+        renderBridgeAction(el, action, { passive: true });
+      }
+    }
+    activeBubble = null;
+    activeBodyEl = null;
+  }
+
+  async function loadChat() {
+    const res = await fetch("/api/chat");
+    if (!res.ok) return;
+    const data = await res.json();
+    chatStream.innerHTML = "";
+    for (const turn of data.turns || []) {
+      renderTurn(turn);
+    }
+    if (data.meta) {
+      if (data.meta.permissionMode) modeSelect.value = data.meta.permissionMode;
+      if (data.meta.model) modelSelect.value = data.meta.model;
+    }
+    setStatus({ ...statusSnapshot(), turnActive: data.turnActive });
+  }
+
+  function statusSnapshot() {
+    return {
+      online: isOnline,
+      agyAuth,
+      turnActive,
+      permissionMode: modeSelect.value,
+      activeModel: modelSelect.value || null,
+    };
+  }
+
+  async function loadSkills() {
+    const res = await fetch("/api/skills");
+    if (!res.ok) return;
+    const data = await res.json();
+    skills = data.skills || [];
+    skillChips.innerHTML = "";
+    for (const skill of skills.filter((s) => s.autorun)) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "chip-btn";
+      btn.textContent = `/${skill.name}`;
+      btn.addEventListener("click", () => triggerSkill(skill));
+      skillChips.appendChild(btn);
+    }
+  }
+
+  async function loadModels() {
+    try {
+      const res = await fetch("/api/models");
+      if (!res.ok) return;
+      const data = await res.json();
+      modelSelect.innerHTML = '<option value="">Default</option>';
+      for (const m of data.models || []) {
+        const opt = document.createElement("option");
+        opt.value = m.id;
+        opt.textContent = m.displayName || m.id;
+        modelSelect.appendChild(opt);
+      }
+    } catch {
+      // Optional when offline.
+    }
+  }
+
+  async function sendPayload(payload) {
+    const res = await fetch("/api/chat/message", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: "Request failed" }));
+      showToast(err.error || "Request failed");
+    }
+  }
+
+  function triggerSkill(skill) {
+    slashMenu.classList.add("hidden");
+    if (skill.params && skill.params.length) {
+      pendingSkill = skill;
+      paramTitle.textContent = `/${skill.name} — ${skill.description || ""}`;
+      paramFields.innerHTML = "";
+      for (const p of skill.params) {
+        const input = document.createElement("input");
+        input.name = p.id;
+        input.placeholder = p.placeholder || p.label || p.id;
+        input.required = Boolean(p.required);
+        paramFields.appendChild(input);
+      }
+      paramForm.classList.remove("hidden");
+      return;
+    }
+    void sendPayload({ skillName: skill.name, params: {} });
+  }
+
+  promptInput.addEventListener("input", () => {
+    const val = promptInput.value;
+    if (val.startsWith("/")) {
+      const q = val.slice(1).toLowerCase();
+      const matched = skills.filter((s) => s.name.toLowerCase().includes(q));
+      slashMenu.innerHTML = "";
+      const byCat = new Map();
+      for (const s of matched) {
+        const cat = s.category || "Exploration";
+        if (!byCat.has(cat)) byCat.set(cat, []);
+        byCat.get(cat).push(s);
+      }
+      for (const [cat, list] of byCat.entries()) {
+        const hdr = document.createElement("div");
+        hdr.className = "slash-cat";
+        hdr.textContent = cat;
+        slashMenu.appendChild(hdr);
+        for (const s of list) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "slash-item";
+          btn.textContent = `/${s.name} — ${s.description || cat}`;
+          btn.addEventListener("click", () => {
+            promptInput.value = "";
+            triggerSkill(s);
+          });
+          slashMenu.appendChild(btn);
+        }
+      }
+      slashMenu.classList.toggle("hidden", matched.length === 0);
+    } else {
+      slashMenu.classList.add("hidden");
+    }
+  });
+
+  paramForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!pendingSkill) return;
+    const params = {};
+    for (const input of paramFields.querySelectorAll("input")) {
+      params[input.name] = input.value;
+    }
+    const skill = pendingSkill;
+    pendingSkill = null;
+    paramForm.classList.add("hidden");
+    void sendPayload({ skillName: skill.name, params });
+  });
+
+  paramCancel.addEventListener("click", () => {
+    pendingSkill = null;
+    paramForm.classList.add("hidden");
+  });
+
+  composer.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const prompt = promptInput.value.trim();
+    if (!prompt) return;
+    promptInput.value = "";
+    slashMenu.classList.add("hidden");
+    void sendPayload({ prompt });
+  });
+
+  stopBtn.addEventListener("click", async () => {
+    await fetch("/api/chat/abort", { method: "POST", headers: { "content-type": "application/json" } });
+  });
+
+  resetBtn.addEventListener("click", async () => {
+    const res = await fetch("/api/chat/reset", { method: "POST", headers: { "content-type": "application/json" } });
+    if (res.ok) {
+      chatStream.innerHTML = "";
+      showToast("Context reset");
+    }
+  });
+
+  modeSelect.addEventListener("change", async () => {
+    await fetch("/api/chat/settings", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ permissionMode: modeSelect.value }),
+    });
+  });
+
+  modelSelect.addEventListener("change", async () => {
+    await fetch("/api/chat/settings", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ model: modelSelect.value }),
+    });
+  });
+
+  function connectSse() {
+    const es = new EventSource("/api/stream");
+    es.addEventListener("open", () => {
+      if (sseInitialized) void loadChat();
+      sseInitialized = true;
+    });
+    es.addEventListener("status", (e) => {
+      setStatus(JSON.parse(e.data));
+    });
+    es.addEventListener("user_message", (e) => {
+      const d = JSON.parse(e.data);
+      appendUserBubble(d.content || "");
+    });
+    es.addEventListener("turn_start", () => {
+      setStatus({ ...statusSnapshot(), turnActive: true });
+      startAssistantBubble();
+    });
+    es.addEventListener("thought_delta", (e) => {
+      if (!activeBubble) startAssistantBubble();
+      const d = JSON.parse(e.data);
+      if (!activeThoughtEl) {
+        activeThoughtEl = appendStepDetails(activeBubble, "Thinking", "", activeBodyEl);
+      }
+      const pre = activeThoughtEl.querySelector("pre");
+      pre.textContent += d.text || "";
+    });
+    es.addEventListener("tool_call", (e) => {
+      if (!activeBubble) startAssistantBubble();
+      const d = JSON.parse(e.data);
+      if (!activeToolsEl) {
+        activeToolsEl = appendStepDetails(activeBubble, "Tools", "", activeBodyEl);
+      }
+      const pre = activeToolsEl.querySelector("pre");
+      pre.textContent += `${d.name}\n`;
+    });
+    es.addEventListener("tool_result", (e) => {
+      if (!activeToolsEl) return;
+      const d = JSON.parse(e.data);
+      const pre = activeToolsEl.querySelector("pre");
+      if (d.output) pre.textContent += `  -> ${String(d.output).slice(0, 120)}\n`;
+    });
+    es.addEventListener("permission_denied", (e) => {
+      const d = JSON.parse(e.data);
+      const names = (d.denials || []).map((x) => x.tool).join(", ");
+      if (names) showToast(`Permission denied: ${names}`);
+    });
+    es.addEventListener("text_preview", (e) => {
+      if (!activeBodyEl) return;
+      const d = JSON.parse(e.data);
+      activePreviewText = d.text || "";
+      activeBodyEl.innerHTML = renderMarkdownSafe(activeRawText + activePreviewText);
+    });
+    es.addEventListener("text_delta", (e) => {
+      if (!activeBodyEl) startAssistantBubble();
+      const d = JSON.parse(e.data);
+      activePreviewText = "";
+      activeRawText += (activeRawText ? "\n\n" : "") + (d.text || "");
+      activeBodyEl.innerHTML = renderMarkdownSafe(activeRawText);
+      chatStream.scrollTop = chatStream.scrollHeight;
+    });
+    es.addEventListener("lookup_result", (e) => {
+      if (!activeBubble) return;
+      const d = JSON.parse(e.data);
+      appendStepDetails(activeBubble, `Lookups (${(d.steps || []).length})`, JSON.stringify(d.steps, null, 2), activeBodyEl);
+    });
+    es.addEventListener("bridge_action", (e) => {
+      if (!activeBubble) startAssistantBubble();
+      const d = JSON.parse(e.data);
+      renderBridgeAction(activeBubble, d.action, { passive: false });
+    });
+    es.addEventListener("usage", (e) => {
+      if (!activeBubble) return;
+      const u = JSON.parse(e.data);
+      const metaEl = document.createElement("div");
+      metaEl.className = "step-details";
+      metaEl.textContent = `Tokens: ${u.inputTokens} in / ${u.outputTokens} out`;
+      activeBubble.appendChild(metaEl);
+    });
+    es.addEventListener("turn_error", (e) => {
+      const d = JSON.parse(e.data);
+      showToast(d.message || "Turn error");
+    });
+    es.addEventListener("turn_done", () => {
+      setStatus({ ...statusSnapshot(), turnActive: false });
+      activeBubble = null;
+      activeBodyEl = null;
+      activeThoughtEl = null;
+      activeToolsEl = null;
+    });
+  }
+
+  void Promise.all([loadChat(), loadSkills(), loadModels()]).then(connectSse);
+})();
