@@ -10,6 +10,7 @@ import { handlePandoraMessage } from "./pandoraState.js";
 import { handlePositionMessage } from "./positionState.js";
 import { handleStarlinkMessage } from "./starlinkState.js";
 import { handleVictronMessage, summarizePower } from "./victronState.js";
+import { handleWindSensorMessage } from "./windSensor.js";
 
 /** A connection closed this soon after opening counts as a quick drop. */
 const QUICK_DROP_MS = 5_000;
@@ -79,6 +80,7 @@ export function connectMqtt(
       config.mqtt.connectivityTopicFilter,
       config.mqtt.networkTopicFilter,
       "starlink/#",
+      "wind/#",
     ];
     // One log line per connection, so a reconnect costs one line, not five.
     client.subscribe(topics, { qos: 0 }, (err) => {
@@ -134,6 +136,12 @@ export function connectMqtt(
     if (topic.startsWith("ping-monitor/")) {
       handleConnectivityMessage(stores.connectivity, topic, payload);
       recordConnectivitySample(stores.connectivityHistory, summarizeConnectivity(stores.connectivity));
+      onUpdate();
+      return;
+    }
+
+    if (topic.startsWith("wind/")) {
+      handleWindSensorMessage(stores.windSensor, topic, payload);
       onUpdate();
     }
   });

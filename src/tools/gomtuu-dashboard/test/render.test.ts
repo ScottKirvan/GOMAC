@@ -31,6 +31,8 @@ import {
   metersToFeet,
   buildAltitudeTapeSvg,
   locationLinkHtml,
+  computeEffectiveWind,
+  effectiveWindHtml,
   latencyColor,
   buildPingSuccessSvg,
   buildLatencyChart,
@@ -829,5 +831,41 @@ describe("connectivity helpers", () => {
     expect(formatStarlinkOutages15m({ outages15mCount: 2, outages15mS: 12.7 })).toBe("2 dropouts · 13s offline / 15 min");
     expect(formatStarlinkOutages15m(undefined)).toBe("");
     expect(formatStarlinkOutages15m({ outages15mCount: 0, outages15mByCause: {} })).toBe("No dropouts / 15 min");
+  });
+});
+
+describe("effective driving wind", () => {
+  it("returns undefined / empty string when parked or missing inputs", () => {
+    const wx = { windSpeedKph: 20, windDirectionDeg: 0, windMode: "true" };
+    expect(computeEffectiveWind(wx, 0.5, 0)).toBeUndefined();
+    expect(effectiveWindHtml(wx, 0.5, 0)).toBe("");
+    expect(computeEffectiveWind(wx, 25, undefined)).toBeUndefined();
+  });
+
+  it("computes headwind, tailwind, and crosswind from true ambient wind", () => {
+    // Driving north (0 deg) at 26.8224 m/s (60 mph) into a 16.0934 km/h (10 mph) north wind -> 70 mph airspeed
+    const head = computeEffectiveWind({ windSpeedKph: 16.0934, windDirectionDeg: 0, windMode: "true" }, 26.8224, 0);
+    expect(head?.headwindMph).toBeCloseTo(10, 1);
+    expect(head?.airspeedMph).toBeCloseTo(70, 1);
+    expect(effectiveWindHtml({ windSpeedKph: 16.0934, windDirectionDeg: 0 }, 26.8224, 0)).toBe(
+      'Airspeed <span class="v">70</span> mph · +10 headwind',
+    );
+
+    // Same wind from south (180 deg) -> 10 mph tailwind, 50 mph airspeed
+    expect(effectiveWindHtml({ windSpeedKph: 16.0934, windDirectionDeg: 180 }, 26.8224, 0)).toBe(
+      'Airspeed <span class="v">50</span> mph · 10 tailwind',
+    );
+
+    // Pure crosswind from east (90 deg)
+    const xwindHtml = effectiveWindHtml({ windSpeedKph: 16.0934, windDirectionDeg: 90 }, 26.8224, 0);
+    expect(xwindHtml).toContain("0 headwind");
+    expect(xwindHtml).toContain("10 xwind");
+  });
+
+  it("uses apparent wind directly when an onboard sensor is active", () => {
+    // Driving at 60 mph (96.56 kph), apparent headwind sensor reads 112.65 kph (70 mph) straight ahead (0 deg)
+    const eff = computeEffectiveWind({ windSpeedKph: 112.654, windDirectionDeg: 0, windMode: "apparent" }, 26.8224, 123);
+    expect(eff?.airspeedMph).toBeCloseTo(70, 1);
+    expect(eff?.headwindMph).toBeCloseTo(10, 1);
   });
 });

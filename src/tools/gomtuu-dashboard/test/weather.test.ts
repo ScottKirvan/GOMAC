@@ -164,7 +164,7 @@ describe("startWeatherPoller", () => {
     vi.stubGlobal("fetch", fetchMock);
     let position: PositionState = {};
 
-    const poller = startWeatherPoller(() => position, () => {}, silentLogger, INTERVAL);
+    const poller = startWeatherPoller(() => position, () => {}, silentLogger, INTERVAL, { includeNws: false });
     await vi.advanceTimersByTimeAsync(0);
     expect(fetchMock).not.toHaveBeenCalled();
 
@@ -188,7 +188,7 @@ describe("startWeatherPoller", () => {
     const fetchMock = vi.fn().mockResolvedValue(okResponse);
     vi.stubGlobal("fetch", fetchMock);
 
-    const poller = startWeatherPoller(() => ({ latitude: 45.5, longitude: -73.5 }), () => {}, silentLogger, INTERVAL);
+    const poller = startWeatherPoller(() => ({ latitude: 45.5, longitude: -73.5 }), () => {}, silentLogger, INTERVAL, { includeNws: false });
     await vi.advanceTimersByTimeAsync(0);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(INTERVAL - 1);
@@ -202,7 +202,7 @@ describe("startWeatherPoller", () => {
     const fetchMock = vi.fn().mockRejectedValue(new Error("network down"));
     vi.stubGlobal("fetch", fetchMock);
 
-    const poller = startWeatherPoller(() => ({ latitude: 45.5, longitude: -73.5 }), () => {}, silentLogger, INTERVAL);
+    const poller = startWeatherPoller(() => ({ latitude: 45.5, longitude: -73.5 }), () => {}, silentLogger, INTERVAL, { includeNws: false });
     await vi.advanceTimersByTimeAsync(0);
     const expectedGaps = [1, 2, 4, 8, 15, 15].map((m) => m * MINUTE);
     for (const [i, gap] of expectedGaps.entries()) {
@@ -224,7 +224,7 @@ describe("startWeatherPoller", () => {
     vi.stubGlobal("fetch", fetchMock);
     const { logger, lines } = recordingLogger();
 
-    const poller = startWeatherPoller(() => ({ latitude: 45.5, longitude: -73.5 }), () => {}, logger, INTERVAL);
+    const poller = startWeatherPoller(() => ({ latitude: 45.5, longitude: -73.5 }), () => {}, logger, INTERVAL, { includeNws: false });
     await vi.advanceTimersByTimeAsync((1 + 2 + 4) * MINUTE);
     expect(fetchMock).toHaveBeenCalledTimes(4);
     expect(lines.error).toHaveLength(1);
@@ -237,7 +237,7 @@ describe("startWeatherPoller", () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(okResponse).mockRejectedValue(new Error("network down"));
     vi.stubGlobal("fetch", fetchMock);
 
-    const poller = startWeatherPoller(() => ({ latitude: 45.5, longitude: -73.5 }), () => {}, silentLogger, INTERVAL);
+    const poller = startWeatherPoller(() => ({ latitude: 45.5, longitude: -73.5 }), () => {}, silentLogger, INTERVAL, { includeNws: false });
     await vi.advanceTimersByTimeAsync(INTERVAL);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     await vi.advanceTimersByTimeAsync(MINUTE);
@@ -270,12 +270,28 @@ describe("startWeatherPoller", () => {
     vi.stubGlobal("fetch", fetchMock);
     const onUpdate = vi.fn();
 
-    const poller = startWeatherPoller(() => ({ latitude: 45.5, longitude: -73.5 }), onUpdate, silentLogger, INTERVAL);
+    const poller = startWeatherPoller(() => ({ latitude: 45.5, longitude: -73.5 }), onUpdate, silentLogger, INTERVAL, { includeNws: false });
     await vi.advanceTimersByTimeAsync(0);
     poller.stop();
     resolveFetch(okResponse);
     await vi.advanceTimersByTimeAsync(2 * INTERVAL);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(onUpdate).not.toHaveBeenCalled();
+  });
+
+  it("refreshes early when the van moves >= 8 km after the minimum refetch cooldown", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(okResponse);
+    vi.stubGlobal("fetch", fetchMock);
+    let position: PositionState = { latitude: 39.7392, longitude: -104.9903 };
+
+    const poller = startWeatherPoller(() => position, () => {}, silentLogger, INTERVAL, { includeNws: false });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Move ~11 km north after 2 minutes -> should refresh before the 15-min interval
+    position = { latitude: 39.84, longitude: -104.9903 };
+    await vi.advanceTimersByTimeAsync(2 * MINUTE);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    poller.stop();
   });
 });

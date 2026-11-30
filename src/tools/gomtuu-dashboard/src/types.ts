@@ -94,6 +94,17 @@ export interface DailyForecast {
   precipitationChancePct?: number;
 }
 
+export type WindSource = "sensor" | "nws" | "open-meteo";
+export type WindMode = "true" | "apparent";
+
+export interface WindSensorState {
+  speedKph?: number;
+  directionDeg?: number;
+  gustKph?: number;
+  mode?: WindMode;
+  updatedAt?: number;
+}
+
 export interface WeatherState {
   temperatureC?: number;
   apparentTemperatureC?: number;
@@ -102,6 +113,9 @@ export interface WeatherState {
   windSpeedKph?: number;
   windDirectionDeg?: number;
   windGustKph?: number;
+  windSource?: WindSource;
+  windMode?: WindMode;
+  windStation?: string;
   /** Today first; empty when no forecast came back. */
   forecast?: DailyForecast[];
   /** Today's sunrise and sunset, as naive local times at the queried location (e.g. "2026-10-15T07:28"). */

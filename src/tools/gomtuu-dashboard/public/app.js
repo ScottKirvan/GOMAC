@@ -30,6 +30,8 @@ import {
   buildAltitudeTapeSvg,
   metersToFeet,
   locationLinkHtml,
+  effectiveWindHtml,
+  escapeHtml,
 } from "./render.js";
 import { resolveLocation } from "./location.js";
 import { loadCachedSnapshot, saveCachedSnapshot } from "./snapshotCache.js";
@@ -287,6 +289,8 @@ function renderFlowGauges(shown, ghostEstimated) {
   document.getElementById("ghostTrack").classList.toggle("is-estimate", ghostEstimated === true);
 }
 
+let currentWeather;
+
 function renderMotion(speedMps, courseDeg) {
   const mph = speedMps !== undefined ? speedMps * 2.23694 : undefined;
 
@@ -300,6 +304,11 @@ function renderMotion(speedMps, courseDeg) {
       const rot = floatingDialRotation(courseDeg);
       wxDial.setAttribute("transform", `rotate(${rot.toFixed(1)} 32 32)`);
     }
+  }
+
+  const wxEffWind = document.getElementById("wxEffectiveWind");
+  if (wxEffWind) {
+    wxEffWind.innerHTML = effectiveWindHtml(currentWeather, speedMps, courseDeg);
   }
 }
 
@@ -524,6 +533,7 @@ function renderConnectivity(connectivity, flows, serverTime, starlink, isPublic)
 }
 
 function renderWeather(weather, locationInfo, serverTime, position) {
+  currentWeather = weather;
   const body = document.getElementById("weatherBody");
   const meta = document.getElementById("weatherMeta");
 
@@ -597,6 +607,7 @@ function renderWeather(weather, locationInfo, serverTime, position) {
             </div>
           </div>
           ${renderWind(weather)}
+          <div id="wxEffectiveWind" class="wx-wind-eff"></div>
         </div>
         <div class="wx-motion-block">
           <svg class="wx-compass" viewBox="0 0 64 64" aria-label="Heading compass">
@@ -631,16 +642,26 @@ function renderWeather(weather, locationInfo, serverTime, position) {
 function renderWind(weather) {
   if (weather.windSpeedKph === undefined) return "";
   const dir = weather.windDirectionDeg;
-  // Open-Meteo reports where the wind blows FROM; the arrow points where it's going.
+  // Open-Meteo and NWS report where the wind blows FROM; the arrow points where it's going.
   const arrow =
-    dir === undefined
+    dir === undefined || weather.windMode === "apparent"
       ? ""
       : `<svg class="wx-wind-arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2 L12 13 L8 10.5 L4 13 Z" fill="currentColor" transform="rotate(${(dir + 180) % 360} 8 8)" /></svg>`;
-  const from = dir === undefined ? "" : ` from ${compassLabel(dir)}`;
+  const from =
+    dir === undefined || weather.windMode === "apparent" ? "" : ` from ${compassLabel(dir)}`;
   const gusts = weather.windGustKph === undefined ? "" : ` · gusts ${Math.round(weather.windGustKph)}`;
+  let sourceLabel = "";
+  if (weather.windSource === "sensor") {
+    sourceLabel = "Sensor";
+  } else if (weather.windSource === "nws") {
+    sourceLabel = weather.windStation ? `NWS ${escapeHtml(weather.windStation)}` : "NWS";
+  } else if (weather.windSource === "open-meteo") {
+    sourceLabel = "Open-Meteo";
+  }
+  const sourceHtml = sourceLabel ? `<span class="wx-wind-src">(${sourceLabel})</span>` : "";
   return `
     <div class="wx-wind" title="${dir === undefined ? "" : `${Math.round(dir)}°`}">
-      ${arrow}<span>Wind <span class="v">${Math.round(weather.windSpeedKph)}</span> km/h${from}${gusts}</span>
+      ${arrow}<span>Wind <span class="v">${Math.round(weather.windSpeedKph)}</span> km/h${from}${gusts}</span>${sourceHtml}
     </div>
   `;
 }

@@ -999,3 +999,65 @@ export function locationLinkHtml(locationInfo, position) {
   return `<div class="wx-location">${locContent}</div>`;
 }
 
+const KPH_TO_MPH = 0.621371;
+const MPS_TO_KPH = 3.6;
+/** Minimum ground speed (m/s, ~3.4 mph) before showing driving effective wind. */
+const DRIVING_SPEED_MIN_MPS = 1.5;
+
+/**
+ * Computes effective driving airspeed, headwind (+ = headwind, - = tailwind),
+ * and crosswind in mph from either a true ambient wind source (NWS / Open-Meteo)
+ * or an apparent-wind onboard sensor. Returns undefined when parked or missing inputs.
+ */
+export function computeEffectiveWind(weather, speedMps, courseDeg) {
+  if (!weather || weather.windSpeedKph === undefined || weather.windDirectionDeg === undefined) {
+    return undefined;
+  }
+  if (speedMps === undefined || !Number.isFinite(speedMps) || speedMps < DRIVING_SPEED_MIN_MPS) {
+    return undefined;
+  }
+
+  const vehKph = speedMps * MPS_TO_KPH;
+  const mode = weather.windMode ?? "true";
+
+  let headwindKph;
+  let crosswindKph;
+  let airspeedKph;
+
+  if (mode === "apparent") {
+    const relRad = (weather.windDirectionDeg * Math.PI) / 180;
+    const apparentHeadKph = weather.windSpeedKph * Math.cos(relRad);
+    crosswindKph = weather.windSpeedKph * Math.sin(relRad);
+    airspeedKph = weather.windSpeedKph;
+    headwindKph = apparentHeadKph - vehKph;
+  } else {
+    if (courseDeg === undefined || !Number.isFinite(courseDeg)) return undefined;
+    const deltaRad = ((weather.windDirectionDeg - courseDeg) * Math.PI) / 180;
+    headwindKph = weather.windSpeedKph * Math.cos(deltaRad);
+    crosswindKph = weather.windSpeedKph * Math.sin(deltaRad);
+    airspeedKph = Math.hypot(vehKph + headwindKph, crosswindKph);
+  }
+
+  return {
+    airspeedMph: airspeedKph * KPH_TO_MPH,
+    headwindMph: headwindKph * KPH_TO_MPH,
+    crosswindMph: crosswindKph * KPH_TO_MPH,
+  };
+}
+
+/**
+ * Formats the live driving effective-wind line (airspeed, headwind/tailwind,
+ * and crosswind when >= 3 mph). Returns empty string when parked or unavailable.
+ */
+export function effectiveWindHtml(weather, speedMps, courseDeg) {
+  const eff = computeEffectiveWind(weather, speedMps, courseDeg);
+  if (!eff) return "";
+  const headRounded = Math.round(eff.headwindMph);
+  const headLabel =
+    headRounded > 0 ? `+${headRounded} headwind` : headRounded < 0 ? `${Math.abs(headRounded)} tailwind` : "0 headwind";
+  const crossAbs = Math.round(Math.abs(eff.crosswindMph));
+  const crossLabel = crossAbs >= 3 ? ` · ${crossAbs} xwind` : "";
+  return `Airspeed <span class="v">${Math.round(eff.airspeedMph)}</span> mph · ${headLabel}${crossLabel}`;
+}
+
+
