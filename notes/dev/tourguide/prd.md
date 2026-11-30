@@ -1,45 +1,45 @@
 # Puka Shell Tour Guide — Product Requirements Document (PRD)
 
 **Status:** Draft (Design Spec)  
-**Target Directory:** `notes/dev/tourguide/`  
-**Parent Project:** GOMAC (Gomtuu's Automation, Telemetry, & Logistics)
+**Scope:** Hub Phase A (`gomac-tourguide`) — standalone prototype for the GOMAC Hub ([gomac-hub-spec.md](../gomac-hub-spec.md))
 
 ---
 
 ## 1. Purpose & Scope
 
-**Puka Shell Tour Guide** is a standalone, web-accessible AI tour-guide and local-exploration assistant running on **TheFlea** (Gomtuu's compute hub). It serves as the **Phase 1 prototype for the GOMAC Hub** ([gomac-hub-spec.md](../gomac-hub-spec.md)): it proves out the `agy` CLI harness, live MQTT telemetry context, custom skills system, `@@` UI-bridge protocol, and `BojuBot`-style web chat interface before expanding into full vehicle automation and systems maintenance.
+**Puka Shell Tour Guide** (`gomac-tourguide`) is a standalone, web-accessible AI tour-guide and local-exploration assistant running on **TheFlea**. It serves as **Hub Phase A**: proving out the `agy` CLI harness, live MQTT telemetry context, custom skills system, `@@GOMAC` UI bridge, and continuous chat UI before expanding into full vehicle automation and systems maintenance.
 
-### In Scope (Phase 1)
-- Standalone TypeScript/Node service on TheFlea, served privately over Tailscale Serve (no public Funnel exposure).
-- `BojuBot`-style web chat interface served as static assets + HTTP/SSE from the Node service.
+### In Scope (Hub Phase A)
+- Standalone TypeScript/Node service (`src/tools/gomac-tourguide/`) on TheFlea, bound to `127.0.0.1:8092` and exposed privately via `tailscale serve` (never Tailscale Funnel).
+- Shared, single-presence chat web UI (accessed by any traveller on the tailnet, e.g., Scott and Wendy, with no per-user login and no plural chat threads).
 - `agy` (Antigravity CLI) subprocess harness using `stream-json` I/O and `--conversation` resume.
-- Automatic per-turn context injection from Mosquitto MQTT (GPS coordinates, heading/speed, time/season, vehicle telemetry).
-- Spatial/geographic lookup support (e.g., inferring what river, landmark, or region the van is near from GPS).
-- Local project space on TheFlea for notes, instructions, skills, and persisted session transcripts, with reusable skills mirrored in the `GOMAC` repository.
-- `@@` UI-bridge protocol for browser-side UI actions (maps/pins, place cards, TTS/audio, views, notices) and backend/van queries.
-- `BojuBot`-style permission-mode ladder (`readonly`, `standard`, `full`) starting with limited permissions in Phase 1.
-- Clear offline indicator in the UI when cloud connectivity (`agy`) is unavailable, while keeping local/offline harness capabilities functional.
+- Automatic per-turn context injection from Mosquitto MQTT (live GPS coordinates, motion, and time/season).
+- Spatial/geographic lookup support (e.g., inferring what river or landmark the van is near from GPS via `map-lookup`).
+- Local workspace on TheFlea (`/var/lib/gomac-tourguide`) for `INSTRUCTIONS.md`, `notes/`, `skills/`, and the persisted transcript, with reusable skills mirrored in the `GOMAC` repo.
+- `@@GOMAC` UI-bridge protocol for browser-side UI actions (Leaflet map pins, place cards, TTS/audio, notices) and backend queries (`mqtt-snapshot`, `map-lookup`, `note-search`).
+- `BojuBot`-style permission-mode ladder (`readonly`, `standard`, `full`), defaulting to `standard`, with user-initiated `full` access accepted behind the Tailscale boundary.
+- Explicit offline indicator when cloud connectivity (`agy`) is unavailable, while keeping local transcript browsing, skills inspection, and live MQTT telemetry functional.
 
-### Out of Scope (Phase 1)
-- Public internet exposure (Tailscale Funnel) or multi-user authentication.
-- Direct Home Assistant automation authoring or vehicle CAN-bus writes (deferred to later GOMAC Hub phases, though the permission ladder prepares for them).
+### Out of Scope (Hub Phase A)
+- Public internet exposure (Tailscale Funnel) or per-user authentication.
+- Multi-thread/plural chat management (GOMAC is one continuous presence).
+- Direct Home Assistant automation authoring or vehicle CAN-bus writes (later GOMAC Hub phases).
 - Extracting a published shared npm package out of `BojuBot` up front (kept self-contained in `GOMAC` with clean module boundaries so extraction is straightforward later).
-- Local LLM inference via Ollama (hardware/RAM tradeoffs tracked separately in `gomac-hub-spec.md`).
+- Local LLM inference via Ollama (hardware/RAM tradeoffs tracked in `gomac-hub-spec.md`).
 
 ---
 
 ## 2. User Persona & Core Use Cases
 
-**Primary User:** The van owner/navigator (Scott), accessing the web UI from a phone, laptop, or display Pi over the private Tailscale tailnet.
+**Users:** The van's travellers (Scott and Wendy) accessing the shared chat panel from a phone, laptop, or display Pi over Tailscale.
 
 ### Core User Stories
-1. **Implicit Location Awareness:** *"What river is this?"* — The user asks without typing coordinates or a city name. GOMAC automatically supplies Gomtuu's current GPS position and uses a map/geographic lookup to identify the river in view.
-2. **Local Discovery:** *"Find me a dive bar nearby"* or *"What's some good alt-culture in Montreal?"* — Puka Shell uses current GPS + web/map search to return grounded, current local recommendations, optionally surfacing a map pin or place card via the UI bridge.
-3. **Nature & Seasonal Context:** *"What types of trees am I seeing?"* — Reasoned from GPS region + current date/season (knowledge + search, no camera/vision required).
-4. **Reusable Tour-Guide Skills:** The user triggers a saved skill (e.g., via slash menu or quick-action) to run a structured query or workflow, and can add or customize skills in Puka Shell's local project space.
-5. **Session Continuity:** The user closes the browser on their phone, reopens it later on a laptop or display Pi, and sees past conversations and resumes an active `agy` thread.
-6. **Off-Grid Transparency:** When Starlink/internet is down, the UI clearly indicates offline status instead of hanging silently, while local notes, skills, and MQTT state remain inspectable.
+1. **Implicit Location Awareness:** *"What river is this?"* — The user asks without typing coordinates or a city name. GOMAC supplies current GPS coordinates automatically and uses `map-lookup` to identify the river in view.
+2. **Local Discovery:** *"Find me a dive bar nearby"* or *"What's some good alt-culture in Montreal?"* — Puka Shell uses current GPS + web/map search and surfaces an inline Leaflet map pin or place card via `@@GOMAC`.
+3. **Nature & Seasonal Context:** *"What types of trees am I seeing?"* — Reasoned from GPS region + current date/season (knowledge + search, no vision required).
+4. **Reusable Skills:** The user triggers a saved skill via `/` slash menu or quick-action chip; the tour guide can also create and edit skills in its workspace.
+5. **Continuous Presence:** Opening the UI on a phone and later on a laptop shows the same ongoing conversation and resumes the active `agy` thread transparently.
+6. **Off-Grid Transparency:** When Starlink/internet is down, the UI displays an offline banner and rejects new cloud turns immediately, while past transcript history, local skills, and live MQTT GPS/status remain usable.
 
 ---
 
@@ -47,20 +47,21 @@
 
 | ID | Requirement | Priority |
 |---|---|---|
-| **FR-1** | Serve a `BojuBot`-style chat web UI over HTTP/SSE on loopback, exposed privately via Tailscale Serve only. | Must |
-| **FR-2** | Wrap `agy` CLI as a subprocess using `--input-format stream-json` and `--output-format stream-json`, supporting `--conversation <id>` resume. | Must |
-| **FR-3** | Subscribe directly to Mosquitto MQTT for live GPS/location and van telemetry; automatically inject current location/time context into every turn. | Must |
-| **FR-4** | Support `@@` UI-bridge lines in `agy` output: strip protocol lines from visible chat and dispatch browser UI actions and backend/van/map queries. | Must |
-| **FR-5** | Load Markdown skills (`*.md` / `SKILL.md` with YAML frontmatter) from the local project space, seeded/synced with reusable skills from `GOMAC`. | Must |
-| **FR-6** | Persist session metadata and chat transcripts in the local project space (since `agy`'s internal SQLite store is not directly readable). | Must |
-| **FR-7** | Implement `readonly` / `standard` / `full` permission modes and custom `~/.gemini/config/agents/` definitions, defaulting to limited Phase 1 permissions. | Must |
-| **FR-8** | Display an explicit offline/unreachable indicator when cloud `agy` calls cannot run, while preserving offline-capable local harness features. | Should |
+| **FR-1** | Serve a continuous, phone-first chat web UI on `127.0.0.1:8092`, exposed privately via `tailscale serve` only. | Must |
+| **FR-2** | Wrap `agy` CLI using `--input-format stream-json` and `--output-format stream-json`, resuming via `--conversation <id>`. | Must |
+| **FR-3** | Subscribe directly to Mosquitto MQTT (`gomac-tourguide` account) for live GPS and van telemetry; inject current location/time context into every turn. | Must |
+| **FR-4** | Intercept and strip `@@GOMAC` lines from `agy` output; dispatch browser UI actions and `"mode":"inject"` backend queries (with automatic follow-up turn). | Must |
+| **FR-5** | Load Markdown skills (`*.md` / `SKILL.md` with YAML frontmatter) from `/var/lib/gomac-tourguide/skills/`, synced from repo starter skills without clobbering local edits. | Must |
+| **FR-6** | Persist the continuous transcript and `agyConversationId` in `/var/lib/gomac-tourguide/sessions/` (`agy`'s internal SQLite store is not readable). | Must |
+| **FR-7** | Implement `readonly` / `standard` / `full` permission modes (defaulting to `standard`, `full` selectable by user action in UI/API only) inside a `systemd` `StateDirectory` sandbox. | Must |
+| **FR-8** | Detect upstream cloud unreachability, display an explicit offline indicator in the UI, and keep local transcript/skills/MQTT inspection working. | Must |
 
 ---
 
 ## 4. Non-Functional Requirements
 
-- **Privacy & Security:** Strictly tailnet-only via Tailscale Serve (`127.0.0.1` bind). No arbitrary shell execution (`run_command`) or writes outside the designated project space in Phase 1 defaults.
-- **Reliability:** Long-running `systemd` service on TheFlea (`gomac-*` conventions), resilient to MQTT broker restarts and `agy` subprocess crashes/timeouts.
-- **Modularity:** Clean internal boundaries (CLI adapter, session coordinator, skill loader, UI bridge, MQTT context provider) so the future shared harness package with `BojuBot` is obvious.
-- **Observability:** Structured logging (`journalctl -u gomac-tourguide`), clear error surfacing in the chat UI for auth failures, denials, or network drops.
+- **Privacy & Security:** Strictly tailnet-only (`127.0.0.1:8092` + `tailscale serve`, never Funnel). `full` mode (`--dangerously-skip-permissions`) is available on explicit user request behind this tailnet boundary; `request-permission` can only offer elevation, never auto-switch. Workspace isolation is enforced at the OS level via a dedicated unprivileged user and `systemd` sandboxing (`ProtectSystem=strict`, `ProtectHome=yes`, `ReadWritePaths=/var/lib/gomac-tourguide`).
+- **Sanitization:** Browser Markdown rendering (`marked` + `DOMPurify`, bundled locally) and `@@GOMAC` card fields must be sanitized/escaped with an `http:`/`https:` URL scheme allowlist.
+- **Phone-First Usability:** Minimum 44px tap targets, no hover-only controls or tooltips, responsive single-column chat layout.
+- **Reliability:** Long-running `systemd` unit (`gomac-tourguide.service`), resilient to MQTT reconnects, `agy` timeouts, and browser sleep/reconnects.
+- **Modularity:** Clean separation between reusable harness modules and GOMAC-specific modules so a shared package with `BojuBot` is obvious.

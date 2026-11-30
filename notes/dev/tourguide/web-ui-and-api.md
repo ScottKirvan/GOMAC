@@ -1,54 +1,51 @@
 # Puka Shell Tour Guide — Web UI & HTTP/SSE API Spec
 
-**Status:** Draft (Design Spec)  
-**Target Directory:** `notes/dev/tourguide/`
+**Status:** Draft (Design Spec)
 
 ---
 
-## 1. Web UI Design (`BojuBot` Chat Window Parity)
+## 1. Web UI Design (Phone-First Continuous Chat)
 
-The frontend is served as static HTML/CSS/JS from `public/` (matching `gomtuu-dashboard`'s zero-framework Node static pattern) and replicates `BojuBot`'s chat window ergonomics, adapted for mobile/tablet/desktop browsers over Tailscale:
+The frontend is served as static HTML/CSS/JS from `public/` (with `marked`, `DOMPurify`, and `leaflet` bundled locally — zero external CDN dependency) and provides a **single continuous chat panel** shared across anyone on the tailnet (Scott and Wendy). Visual implementation requires a rendered mockup approved by the navigator before shipping (per `CLAUDE.md` rule 11).
 
-### Core UI Elements
+### Phone-First Layout & Ergonomics
+- **Single-Column Responsive Chat:** Designed primarily for mobile portrait screens, scaling cleanly to tablet/desktop. All interactive controls use ≥44px tap targets, with **no hover-only** information or actions.
 - **Header Bar:**
-  - Service title (*Puka Shell Tour Guide*) + live **GPS / Location pill** (from MQTT, e.g., `45.50°N, 73.57°W`) + **Connectivity indicator** (`Online` vs. `Offline — cloud AI unavailable`).
-  - **Session Drawer toggle** (switch between past conversations, start a new chat).
+  - Title (*Puka Shell*), live **GPS / Location pill** (from MQTT), and **Online / Offline status pill** (prominent offline banner when upstream cloud AI is unreachable).
+  - **Reset Context** button (archives current transcript and starts a fresh `agy` `conversation_id`).
 - **Message Stream:**
-  - User and assistant message bubbles with Markdown rendering.
-  - Collapsible **Thought / Tool-Call indicators** showing `agy` tool activity (`search_web`, `read_file`, etc.) in real time.
-  - Inline **UI-Bridge Cards** rendered from `@@GOMAC` actions (`show-map-pin`, `show-place-card`) and non-blocking toast **Notices** (`show-notice`).
+  - Continuous user/assistant bubbles; assistant Markdown is parsed by `marked` and sanitized by `DOMPurify`.
+  - Collapsible **Thought / Tool / Lookup** indicators (`agy` tool calls and `"mode":"inject"` query steps).
+  - Inline **`@@GOMAC` Bridge Cards:** Leaflet map (`show-map-pin`, with coordinate/link fallback offline) and escaped place cards (`show-place-card`), plus toast notices (`show-notice`).
 - **Composer & Controls:**
-  - Multiline prompt input with `/` **Slash Menu** autocomplete for skills.
-  - **Permission Mode selector** (`Read-only`, `Standard`, `Full access`) and **Model selector** (populated from `agy models`).
-  - **Send / Stop** button (aborts the active `agy` turn).
+  - Multiline input with `/` **Slash Menu** skill picker and one-tap `autorun` chips.
+  - **Permission Mode** (`Read-only`, `Standard`, `Full access`) and **Model** selector.
+  - **Send / Stop** button (aborts the active turn).
 
 ---
 
-## 2. HTTP & SSE API Contract
-
-All endpoints bind to `127.0.0.1:<port>` and are exposed only via Tailscale Serve.
+## 2. HTTP & SSE API Contract (`127.0.0.1:8092`)
 
 ### Read / Status Endpoints
-- `GET /` — Serves `public/index.html` and static assets.
-- `GET /api/status` — Returns `{ online, mqttConnected, gps, permissionMode, activeModel, version }`.
-- `GET /api/skills` — Returns parsed `SkillDef[]` from `<TOURGUIDE_WORKSPACE>/skills/`.
-- `GET /api/models` — Returns available `agy` models (cached from `agy models`).
-- `GET /api/sessions` — Lists persisted sessions from `sessions/index.json`.
-- `GET /api/sessions/:id` — Returns full session metadata + transcript turns.
+- `GET /` — Serves `public/index.html` and locally bundled static assets.
+- `GET /api/status` — `{ online, mqttConnected, gps, permissionMode, activeModel, turnActive, version }`.
+- `GET /api/skills` — Parsed `SkillDef[]` from `/var/lib/gomac-tourguide/skills/`.
+- `GET /api/models` — Available `agy` models (cached from `agy models`).
+- `GET /api/chat` — Current continuous conversation metadata (`permissionMode`, `model`, `turnActive`) and transcript turns.
 
 ### Action / Turn Endpoints
-- `POST /api/sessions` — Creates a new session (`{ permissionMode?, model? }`).
-- `POST /api/sessions/:id/message` — Starts an `agy` turn (`{ prompt, skillName?, permissionMode?, model? }`). Rejects immediately with `503` + structured offline error if cloud connectivity is unavailable.
-- `POST /api/sessions/:id/abort` — Terminates the active `agy` subprocess for that session.
-- `PATCH /api/sessions/:id` — Updates session settings (`permissionMode`, `model`, `title`).
+- `POST /api/chat/message` — Starts an `agy` turn (`{ prompt, skillName?, params? }`). Returns `409 Conflict` if a turn is already active, or `503 Service Unavailable` immediately when offline.
+- `POST /api/chat/abort` — Sends `SIGTERM` (then `SIGKILL` after 3s) to the active `agy` process and persists any partial reply.
+- `POST /api/chat/reset` — Archives the current transcript and clears `agyConversationId`.
+- `PATCH /api/chat/settings` — Updates `{ permissionMode?, model? }` (server-validated; `full` is only settable via this explicit user-initiated endpoint).
 
 ### Live Event Stream (`GET /api/stream`)
-Server-Sent Events (SSE) pushing real-time updates to connected browsers:
+Server-Sent Events (SSE) pushing live updates:
 - `status`: `{ online, mqttConnected, gps }`
-- `turn_start`: `{ sessionId, turnId }`
-- `thought_delta` / `text_delta`: `{ sessionId, text }`
-- `tool_call` / `tool_result`: `{ sessionId, toolId, name, parameters?, output?, denied? }`
-- `bridge_action`: `{ sessionId, action }` (e.g., `show-map-pin`, `show-place-card`, `show-notice`, `speak`)
-- `usage`: `{ sessionId, inputTokens, cacheReadTokens, outputTokens }`
-- `turn_error`: `{ sessionId, errorCode, message }`
-- `turn_done`: `{ sessionId, agyConversationId, clean }`
+- `turn_start` / `turn_done` / `turn_error`
+- `thought_delta` / `text_delta`
+- `tool_call` / `tool_result` / `lookup_result`
+- `bridge_action` (`show-map-pin`, `show-place-card`, `show-notice`, `speak`, `request-permission`)
+- `usage`: `{ inputTokens, cacheReadTokens, outputTokens }`
+
+**Reconnect Recovery:** When a phone sleeps and SSE reconnects, the client re-fetches `GET /api/chat` to reconcile any missed deltas/turns before resuming live SSE rendering.
