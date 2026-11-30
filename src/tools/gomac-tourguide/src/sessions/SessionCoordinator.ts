@@ -1,8 +1,8 @@
 /**
- * Coordinates single-turn execution against `agy`, locking the continuous
- * conversation, keeping `permissionMode` strictly in server memory, enforcing
- * timeouts/abort (SIGTERM -> SIGKILL), allowlisting child env, and persisting
- * transcripts.
+ * Coordinates single-turn execution against `agy`, keeping `permissionMode`
+ * strictly in server memory, enforcing timeouts/abort (SIGTERM -> SIGKILL),
+ * allowlisting child env, running `"mode":"inject"` lookup rounds, and
+ * persisting transcripts.
  */
 import type { ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -23,11 +23,18 @@ import {
   type StreamCallbacks,
   type TokenUsage,
 } from "../backends/types.js";
+import {
+  extractGomacDirectives,
+  type GomacAction,
+  type GomacQuery,
+} from "../bridge/actionParser.js";
+import { sanitizeBridgeAction, type TourGuideBridge } from "../bridge/TourGuideBridge.js";
 import { logWarn } from "../utils/logger.js";
 import {
   settlePermissionMode,
   TranscriptStore,
   type CurrentSessionMeta,
+  type StoredLookupStep,
   type StoredToolCall,
   type TranscriptTurn,
 } from "./TranscriptStore.js";
@@ -46,6 +53,8 @@ export interface TurnEventListener {
   onTextDelta?: (delta: string) => void;
   onToolCall?: (tool: string, input: unknown, id: string) => void;
   onToolResult?: (id: string, content: string) => void;
+  onBridgeAction?: (action: GomacAction) => void;
+  onLookupResult?: (steps: StoredLookupStep[]) => void;
   onPermissionDenied?: (denials: PermissionDenial[]) => void;
   onUsage?: (usage: TokenUsage) => void;
   onError?: (err: { errorCode?: string; message: string }) => void;
@@ -64,10 +73,12 @@ export interface CoordinatorOptions {
   turnTimeoutMs?: number;
   killGraceMs?: number;
   getLiveContextHeader?: () => string | null;
+  bridge?: TourGuideBridge;
 }
 
 const DEFAULT_TURN_TIMEOUT_MS = 120_000;
 const DEFAULT_KILL_GRACE_MS = 3_000;
+const MAX_INJECT_ROUNDS = 3;
 const ALLOWED_ENV_KEYS = [
   "PATH",
   "HOME",
@@ -97,6 +108,8 @@ interface TurnAccumulator {
   previewFallback: string;
   thoughtText: string;
   toolCalls: StoredToolCall[];
+  lookups: StoredLookupStep[];
+  bridgeActions: GomacAction[];
   finalUsage?: TokenUsage;
   lastError?: { errorCode?: string; message: string };
 }
@@ -110,6 +123,7 @@ export class SessionCoordinator {
   private readonly turnTimeoutMs: number;
   private readonly killGraceMs: number;
   private readonly getLiveContextHeader?: () => string | null;
+  private readonly bridge?: TourGuideBridge;
 
   // Kept strictly in server memory so workspace file writes cannot escalate permissions.
   private permissionMode: PermissionMode = "standard";
@@ -125,6 +139,7 @@ export class SessionCoordinator {
     this.turnTimeoutMs = opts.turnTimeoutMs ?? DEFAULT_TURN_TIMEOUT_MS;
     this.killGraceMs = opts.killGraceMs ?? DEFAULT_KILL_GRACE_MS;
     this.getLiveContextHeader = opts.getLiveContextHeader;
+    this.bridge = opts.bridge;
     this.store = new TranscriptStore(opts.workspaceDir);
   }
 
@@ -167,9 +182,11 @@ export class SessionCoordinator {
   }
 
   abort(): boolean {
-    if (!this.turnInFlight || !this.activeProc) return false;
+    if (!this.turnInFlight) return false;
     this.activeAbortFlag = true;
-    this.terminateProc(this.activeProc);
+    if (this.activeProc) {
+      this.terminateProc(this.activeProc);
+    }
     return true;
   }
 
@@ -213,33 +230,65 @@ export class SessionCoordinator {
       previewFallback: "",
       thoughtText: "",
       toolCalls: [],
+      lookups: [],
+      bridgeActions: [],
     };
+    let currentConversationId = meta.agyConversationId;
+    let clean = false;
 
     try {
-      const { sessionId, clean } = await this.runSingleAgyTurn(
-        {
-          binaryPath: this.binaryPath,
-          prompt: promptForAgy,
-          cwd: this.workspaceDir,
-          env: this.env,
-          resumeSessionId: meta.agyConversationId,
-          permissionMode: mode,
-          model: meta.model,
-          capabilities: this.capabilities,
-          agent,
-        },
-        this.buildStreamCallbacks(acc, listener),
-      );
+      let nextPrompt = promptForAgy;
+      let injectRound = 0;
 
-      if (sessionId) {
-        this.store.updateMeta({ agyConversationId: sessionId });
+      while (true) {
+        const pendingQueries: GomacQuery[] = [];
+        const result = await this.runSingleAgyTurn(
+          {
+            binaryPath: this.binaryPath,
+            prompt: nextPrompt,
+            cwd: this.workspaceDir,
+            env: this.env,
+            resumeSessionId: currentConversationId,
+            permissionMode: mode,
+            model: meta.model,
+            capabilities: this.capabilities,
+            agent,
+          },
+          this.buildStreamCallbacks(acc, pendingQueries, listener),
+        );
+
+        clean = result.clean;
+        if (result.sessionId) {
+          currentConversationId = result.sessionId;
+          this.store.updateMeta({ agyConversationId: result.sessionId });
+        }
+
+        if (this.activeAbortFlag || pendingQueries.length === 0) {
+          break;
+        }
+
+        if (injectRound >= MAX_INJECT_ROUNDS) {
+          const noticeMsg = "Lookup limit (3 rounds) reached.";
+          acc.collectedText.push(`[Notice: ${noticeMsg}]`);
+          const noticeAction: GomacAction = { action: "show-notice", message: noticeMsg };
+          acc.bridgeActions.push(noticeAction);
+          listener.onBridgeAction?.(noticeAction);
+          break;
+        }
+
+        injectRound += 1;
+        const stepResults = await this.runLookupRound(pendingQueries, acc.lookups, listener);
+        if (this.activeAbortFlag) {
+          break;
+        }
+        nextPrompt = `[GOMAC QUERY RESULT]\n${JSON.stringify(stepResults, null, 2)}`;
       }
 
       const assistantTurn = this.buildAssistantTurn(assistantTurnId, acc);
       this.store.appendTurn(assistantTurn);
       listener.onTurnDone?.({
         turn: assistantTurn,
-        agyConversationId: sessionId ?? meta.agyConversationId,
+        agyConversationId: currentConversationId,
         clean: clean && !this.activeAbortFlag,
       });
       return assistantTurn;
@@ -252,6 +301,7 @@ export class SessionCoordinator {
 
   private buildStreamCallbacks(
     acc: TurnAccumulator,
+    pendingQueries: GomacQuery[],
     listener: TurnEventListener,
   ): StreamCallbacks {
     return {
@@ -260,13 +310,25 @@ export class SessionCoordinator {
         listener.onThoughtDelta?.(delta);
       },
       onTextPreview: (blockText) => {
-        if (blockText) acc.previewFallback = blockText;
-        listener.onTextPreview?.(blockText);
+        const cleaned = extractGomacDirectives(blockText).clean;
+        if (cleaned) acc.previewFallback = cleaned;
+        listener.onTextPreview?.(cleaned);
       },
-      onText: (delta) => {
+      onText: (rawText) => {
         acc.previewFallback = "";
-        acc.collectedText.push(delta);
-        listener.onTextDelta?.(delta);
+        const { clean: shown, actions, queries } = extractGomacDirectives(rawText);
+        for (const action of actions) {
+          const safe = sanitizeBridgeAction(action);
+          acc.bridgeActions.push(safe);
+          listener.onBridgeAction?.(safe);
+        }
+        for (const q of queries) {
+          if (q.mode === "inject") pendingQueries.push(q);
+        }
+        if (shown.trim()) {
+          acc.collectedText.push(shown);
+          listener.onTextDelta?.(shown);
+        }
       },
       onToolCall: (tool, input, id) => {
         acc.toolCalls.push({ id, tool, input });
@@ -298,9 +360,30 @@ export class SessionCoordinator {
     };
   }
 
+  private async runLookupRound(
+    pendingQueries: GomacQuery[],
+    lookups: StoredLookupStep[],
+    listener: TurnEventListener,
+  ): Promise<StoredLookupStep[]> {
+    const stepResults = await Promise.all(
+      pendingQueries.map((q) =>
+        this.bridge
+          ? this.bridge.executeQuery(q)
+          : Promise.resolve<StoredLookupStep>({
+              query: q.query,
+              ok: false,
+              error: "Bridge not configured",
+            }),
+      ),
+    );
+    lookups.push(...stepResults);
+    listener.onLookupResult?.(stepResults);
+    return stepResults;
+  }
+
   private buildAssistantTurn(id: string, acc: TurnAccumulator): TranscriptTurn {
     const content =
-      acc.collectedText.join("") ||
+      acc.collectedText.join("\n\n") ||
       acc.previewFallback ||
       (acc.lastError ? `Error: ${acc.lastError.message}` : "");
 
@@ -312,6 +395,8 @@ export class SessionCoordinator {
       ...(this.activeAbortFlag ? { aborted: true } : {}),
       ...(acc.thoughtText ? { thought: acc.thoughtText } : {}),
       ...(acc.toolCalls.length ? { toolCalls: acc.toolCalls } : {}),
+      ...(acc.lookups.length ? { lookups: acc.lookups } : {}),
+      ...(acc.bridgeActions.length ? { bridgeActions: acc.bridgeActions } : {}),
       ...(acc.finalUsage ? { usage: acc.finalUsage } : {}),
     };
   }
