@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "mqtt": "^5.17.0",
-    "tz-lookup": "^6.1.25"
+    "tz-lookup": "^6.1.25",
+    "yaml": "^2.9.1"
   }
 }
