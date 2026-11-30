@@ -1,48 +1,54 @@
 # Puka Shell Tour Guide — Verification & Test Plan
 
-**Status:** Draft (Design Spec)  
-**Target Directory:** `notes/dev/tourguide/`
+**Status:** Draft (Design Spec)
 
 ---
 
 ## 1. Testing Strategy
 
-Following `GOMAC` conventions (Vitest + TypeScript, matching `src/tools/gomtuu-dashboard/`), tests are layered so every core module is verified deterministically without requiring live `agy` cloud calls or a live Mosquitto broker during CI.
+Tests use Vitest + TypeScript (unit & integration) and Playwright (browser E2E), matching `gomtuu-dashboard` conventions so every layer runs deterministically in CI without live `agy` cloud calls or a live Mosquitto broker.
 
 ---
 
 ## 2. Unit Tests
 
 - **`agy` Stream & Spawn Args (`antigravity.test.ts`):**
-  - Verify `buildAgySpawnArgs` for `readonly`, `standard`, and `full` modes, `--agent` on turn 1 vs. omitted on `--conversation` resume, and `--effort` / model handling.
-  - Verify `parseAgyStream` handles `init`, `step_update` (`thought`, `text`, `tool`, `permission check failed` denials), and `result` (`SUCCESS`, errors, `denied_actions`).
+  - `buildAgySpawnArgs` for `readonly` / `standard` / `full`, `--agent gomac-tourguide` on turn 1 vs. omitted in `full` and on `--conversation` resume, and mid-session mode switches keeping the same conversation.
+  - `parseAgyStream` replaying recorded `stream-json` fixtures from a pinned `agy` version (`agy` 1.5.x), covering `init`, `step_update` (`thought`, `text`, `tool`, `permission check failed`), and `result`.
+- **Agent Sync & Permissions (`agyAgents.test.ts`):**
+  - Custom agent definition generation (vehicle-agnostic config) and temp-dir sync.
 - **`@@GOMAC` Action Parser (`actionParser.test.ts`):**
-  - Verify `@@GOMAC {...}` lines are extracted and stripped from visible markdown, malformed lines don't crash or leak, and partial streaming chunks don't split lines prematurely.
-- **Skill Loader (`SkillLoader.test.ts`):**
-  - Verify scanning `*.md` and `<name>/SKILL.md`, YAML frontmatter parsing (`category`, `description`, `autorun`, `params`), and local-over-repo precedence.
+  - Stream-time extraction of `action` and `query` lines, stripping from visible Markdown, malformed line handling, and chunk-boundary buffering.
+- **Skill Loader & Manifest Sync (`SkillLoader.test.ts`):**
+  - Scanning `*.md` / `SKILL.md`, `required` params, `{{param}}` `@@GOMAC` prefix escaping, and `.manifest.json` hash sync (updating unmodified repo skills while preserving locally edited skills).
 - **MQTT Context Builder (`MqttContextProvider.test.ts`):**
-  - Verify live GPS/heading/availability formatting, stale/missing GPS fallback text, and reconnect state handling.
-- **Transcript Store (`TranscriptStore.test.ts`):**
-  - Verify session creation, turn appending, `agyConversationId` persistence, and reload across restarts.
+  - Parsing `gps/phone/*` topics, hemisphere-aware season + tz derivation, stale/missing GPS fallback, and raw-prompt-only transcript storage.
 
 ---
 
-## 3. Integration Tests
+## 3. Integration & Server Security Tests
 
-- **Mock `agy` Subprocess (`harness.integration.test.ts`):**
-  - Spawn a Node mock script simulating `agy --input-format stream-json --output-format stream-json` over stdin/stdout, emitting `step_update` deltas and `@@GOMAC` actions, and verify end-to-end SSE output + transcript persistence.
+- **Mock `agy` Subprocess & `inject` Round-Trip (`harness.integration.test.ts`):**
+  - Spawn a Node mock script replaying recorded `agy` 1.5.x `stream-json` output; verify `"mode":"inject"` triggers the follow-up turn with `[GOMAC QUERY RESULT]`, caps at 3 rounds, and handles query errors cleanly.
+  - Verify per-turn lock (`409 Conflict` on concurrent message), turn timeout, and `SIGTERM`/`SIGKILL` abort saving partial replies.
 - **HTTP / SSE Server (`server.test.ts`):**
-  - Verify loopback-only binding (`127.0.0.1`), `/api/status`, `/api/skills`, `/api/sessions`, `/api/stream` SSE delivery, abort handling, and `503` offline response when connectivity is down.
-- **UI Bridge Dispatch (`bridge.integration.test.ts`):**
-  - Verify `show-map-pin` / `show-place-card` emit `bridge_action` SSE events, `note-search` searches `<TOURGUIDE_WORKSPACE>/notes/`, and mode-restricted actions are blocked in `readonly` mode.
+  - Assert server binds **only** to `127.0.0.1:8092`.
+  - Verify `/api/status`, `/api/chat`, `/api/skills`, `/api/stream`, `503` fast-fail when offline, and server-side permission enforcement (`full` only via explicit `PATCH /api/chat/settings`, never via `request-permission`).
 
 ---
 
-## 4. TheFlea Deployment Verification Checklist
+## 4. Browser E2E Tests (Playwright)
 
-When the implementation is ready to deploy on TheFlea:
-1. Build and run full Vitest suite (`npm ci && npm run build && npm test`) — must pass 100%.
-2. Verify `agy` binary is installed, authenticated, and `~/.gemini/config/agents/gomac-tourguide.md` syncs cleanly.
-3. Verify `systemd` unit (`gomac-tourguide.service`) binds only to `127.0.0.1` and is exposed solely via `tailscale serve` (not Funnel).
-4. Verify live MQTT GPS context appears in a test turn (e.g., *"Where am I right now?"*) and `@@GOMAC` actions render in the browser over Tailscale.
-5. Verify offline banner appears cleanly when cloud connectivity is disabled, while past sessions and local notes remain accessible.
+Matching `GOMAC`'s dashboard Playwright conventions (blocking service workers, mocking all external hosts such as OSM tile servers and Overpass):
+- **Markdown & Card Sanitization:** Inject `<script>`, `onerror=`, and `javascript:` URLs in assistant Markdown and `@@GOMAC` cards; assert `DOMPurify` and card escaping strip them.
+- **SSE Reconnect & Continuous Chat:** Simulate SSE drop/reconnect mid-turn and verify `GET /api/chat` reconciles the full reply.
+- **Offline & Mobile Viewport:** Verify offline banner + disabled send state when offline, and phone-viewport layout (≥44px tap targets, no horizontal overflow).
+
+---
+
+## 5. TheFlea Deployment Verification Checklist
+
+1. Build and run unit, integration, and E2E tests (`npm ci && npm run build && npm test`).
+2. Verify `gomac-tourguide.service` runs as user `gomac-tourguide` with `ProtectSystem=strict`, `ProtectHome=yes`, and `ReadWritePaths=/var/lib/gomac-tourguide`.
+3. Verify `ss -tlnp` shows `127.0.0.1:8092`, `tailscale serve status` exposes it on the tailnet, and **`tailscale funnel status` confirms Funnel does NOT cover port `8092`**.
+4. Verify live `gps/phone/*` MQTT context, `"What river is this?"` `map-lookup` inject round-trip, Leaflet map pin rendering, and offline banner behavior.

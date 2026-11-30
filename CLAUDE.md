@@ -103,6 +103,7 @@ The project owner previously kept a separate `notes/dev/CLAUDE.md` for Claude-sp
 |---|---|
 | `gomac-project-overview.md` | **Main project doc.** Canonical GOMAC overview — goals, architecture, features, build phases, existing hardware, technical constraints, open questions, session log. Written for humans and any agent, not just Claude Code. |
 | `gomac-hub-spec.md` | Implementation-level design spec for the GOMAC hub itself (this repo's primary deliverable) — license, engine, multi-provider AI routing, permission model, open implementation questions. |
+| `tourguide/` | Hub Phase A design specs for **Puka Shell Tour Guide** (`gomac-tourguide`): PRD, architecture, `agy` harness & MQTT context protocol, `@@GOMAC` UI bridge, skills/workspace, web UI/API, test plan, and roadmap. |
 | `Gomtuu Van Specs.md` | Van hardware spec sheet and build/punch-list (done vs. outstanding). This is about the physical van (Gomtuu), not the GOMAC software system. |
 | `rv-automation-research.md` | Prior research on RV/12V home-automation state of the art. |
 | `esp32.md` | ESP32 vs. Teensy 4.1 comparison notes. |
@@ -161,6 +162,14 @@ npm run build        # tsc -> dist/
 npm start             # node dist/index.js
 npm test               # vitest run
 npm run typecheck       # tsc --noEmit
+```
+
+`src/tools/gomtuu-dashboard` also provides:
+```
+npm run dev:mock       # mock telemetry server on :8190/:8191 (no MQTT needed)
+npm run typecheck:e2e  # typecheck dev/ and e2e/ Playwright suite
+npx playwright install --only-shell chromium
+npm run test:e2e       # Playwright E2E suite (desktop + mobile)
 ```
 
 **`npm install` in this environment can hit a known npm/arborist bug**

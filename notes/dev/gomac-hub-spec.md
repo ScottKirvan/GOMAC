@@ -31,7 +31,9 @@ Explicitly **not** mission-critical — imperfect answers here aren't a real pro
 
 Same integration pattern as the primary engine: wrap each as an external CLI-based agent, not a raw API call.
 
-- **Gemini CLI** (Google, Apache 2.0, open source, verified current). Genuinely well-suited to this role specifically — it ships a Google Search MCP integration, giving grounded, current local results, which is exactly what "what's a good dive bar nearby" needs. Free tier via a personal Google account. **Worth watching**: Google announced "Antigravity 2.0" at I/O 2026 as a replacement for Gemini CLI aimed at consumer users — unclear yet whether Gemini CLI remains the right long-term integration target or whether Antigravity becomes it. Not blocking today, just flagged.
+- **Antigravity CLI (`agy`)** — **Chosen tour-guide backend for Hub Phase A** (see `notes/dev/tourguide/`). Wraps `agy` via `stream-json` stdin/stdout with custom agent definitions (`~/.gemini/config/agents/`) and `BojuBot`-derived permission modes, running as a standalone service (`gomac-tourguide`) on TheFlea.
+
+- **Gemini CLI** (Google, Apache 2.0, open source, verified current). Genuinely well-suited to this role specifically — it ships a Google Search MCP integration, giving grounded, current local results, which is exactly what "what's a good dive bar nearby" needs. Free tier via a personal Google account. **Worth watching**: Google announced "Antigravity 2.0" at I/O 2026 as a replacement for Gemini CLI aimed at consumer users — superseded for Hub Phase A by Antigravity CLI (`agy`) above.
 
 - **Ollama** (local/self-hosted model runner) — verified current, genuinely viable, but with a real hardware conflict on the currently-planned compute hub. This is not a capability gap the way it might have been a year or two ago: Ollama now ships an official web-search capability and native tool/function calling, following the same "model calls a tool, code runs it, result feeds back" agent loop as Claude Code CLI or Gemini CLI — so it can do grounded, current lookups, not just answer from frozen training data.
 
@@ -97,8 +99,9 @@ Still brainstorming — not a decided design, captured here so the thread isn't 
 
 ## Open Questions
 
-- [ ] Routing mechanism for Puka Shell vs. core queries (see above)
-- [ ] Provider selectability granularity: config default vs. live-switchable
+- [x] **Hub Phase A routing & provider selection:** Puka Shell Tour Guide ships first as a standalone app (`gomac-tourguide`, explicit-mode routing) using **Antigravity CLI (`agy`)** — see `notes/dev/tourguide/`. Unified-hub routing (when core GOMAC and Puka Shell converge) remains open for later phases.
+- [ ] Routing mechanism when Puka Shell and core GOMAC share one interface (classifier vs. Claude-triages-then-delegates)
+- [ ] Provider selectability granularity in the unified hub: config default vs. live-switchable
 - [x] GitHub Copilot CLI considered as a Puka Shell provider and dropped — coding-agent focus was a real mismatch for tourist-guide queries
 - [x] Confirmed: "what trees am I seeing" is a location/season knowledge question, not camera vision
 - [ ] Whether to pursue Ollama as a Puka Shell provider, and on what hardware — the currently-planned 8GB compute Pi doesn't have headroom for a reliable tool-calling model (~6-8GB RAM) alongside HA/Mosquitto/Whisper/GOMAC. Would need a RAM upgrade (e.g. 16GB Pi 5) or a separate dedicated machine.

@@ -1,22 +1,17 @@
 # Puka Shell Tour Guide — UI Bridge & Special Functions Spec
 
-**Status:** Draft (Design Spec)  
-**Target Directory:** `notes/dev/tourguide/`
+**Status:** Draft (Design Spec)
 
 ---
 
 ## 1. Protocol Overview
 
-Adapted from `BojuBot`'s `@@BOJU` bridge ([UIBridge.ts](file:///e:/1/GitRepos/ScottKirvan/BananaPants/07_GitRepos/BojuBot/src/UIBridge.ts), [actionParser.ts](file:///e:/1/GitRepos/ScottKirvan/BananaPants/07_GitRepos/BojuBot/src/utils/actionParser.ts)), the agent emits single-line JSON directives prefixed with `@@GOMAC `:
+Adapted from `BojuBot`'s `@@BOJU` bridge ([UIBridge.ts](https://github.com/ScottKirvan/BojuBot/blob/main/src/UIBridge.ts), [actionParser.ts](https://github.com/ScottKirvan/BojuBot/blob/main/src/utils/actionParser.ts)), the agent emits single-line JSON directives prefixed with `@@GOMAC `:
 
-```text
-@@GOMAC {"action":"show-map-pin","lat":45.5017,"lon":-73.5673,"label":"Saint Lawrence River"}
-```
+- **UI Action:** `@@GOMAC {"action":"<name>", ...params}`
+- **Backend Query:** `@@GOMAC {"query":"<name>", "mode":"inject", ...params}`
 
-- **Stream-Time Interception:** `actionParser` scans completed lines during `step_update` streaming. Any line starting with `@@GOMAC ` is parsed, stripped from the visible chat markdown (`clean`), and routed to `TourGuideBridge`. Malformed lines are logged and stripped so raw protocol markers never leak into the UI.
-- **Two Categories:**
-  1. **Browser UI Actions** — forwarded over SSE to the active web client(s) to render rich UI or trigger client behavior.
-  2. **Backend / Van Queries** — executed on TheFlea by the Node backend (e.g., MQTT state, map reverse-lookup) and optionally injected back into the conversation.
+**Stream-Time Interception:** `actionParser` buffers incomplete lines during `step_update` streaming and inspects each complete line. Any line starting with `@@GOMAC ` is parsed, stripped from visible Markdown (`clean`), and routed to `TourGuideBridge`. Malformed lines are logged and stripped so raw protocol markers never appear in the chat UI.
 
 ---
 
@@ -24,31 +19,39 @@ Adapted from `BojuBot`'s `@@BOJU` bridge ([UIBridge.ts](file:///e:/1/GitRepos/Sc
 
 | Action | Parameters | Behavior in Web UI |
 |---|---|---|
-| `show-map-pin` | `lat`, `lon`, `label`, `note?` | Renders an interactive map pin / link card inline in the chat or side panel. |
-| `show-place-card` | `name`, `category?`, `summary`, `lat?`, `lon?`, `url?` | Renders a structured recommendation card (e.g., dive bar, trailhead, campsite). |
-| `speak` | `text` | Triggers browser-side TTS / audio playback (when user audio is enabled). |
+| `show-map-pin` | `lat`, `lon`, `label`, `note?` | Renders an inline **Leaflet** map (bundled locally, OSM tiles) centered on `(lat, lon)` with a marker and tap-to-open external map link; falls back to coordinates + link when offline. |
+| `show-place-card` | `name`, `category?`, `summary`, `lat?`, `lon?`, `url?` | Renders a structured card with HTML-escaped text and `url` restricted to `http:` / `https:`. |
+| `speak` | `text` | Triggers browser `speechSynthesis` TTS playback when the user has audio enabled. |
 | `show-notice` | `message`, `durationMs?` | Displays a non-blocking toast notification. |
-| `open-view` | `view` (`"chat" \| "notes" \| "telemetry" \| "skills"`) | Switches or opens a panel in the web UI. |
-| `request-permission` | `tool`, `reason` | Prompts the user to elevate permission mode for the next turn (confirm-first). |
+| `request-permission` | `tool`, `reason` | Renders an inline prompt offering to switch to `full` mode; the user must explicitly tap to confirm (never auto-switches). |
 
 ---
 
-## 3. Backend / Van Queries & Spatial Lookups
+## 3. Backend Queries & `"mode":"inject"` Round-Trip
 
-| Query | Parameters | Behavior on Backend |
+| Query | Parameters | Backend Execution |
 |---|---|---|
-| `mqtt-snapshot` | `topics?` | Reads current cached MQTT values (GPS, battery, tanks, weather) from `MqttContextProvider`. |
-| `map-lookup` | `lat`, `lon`, `radiusMeters?`, `featureTypes?` | Queries a geocoding / OpenStreetMap Overpass-style lookup (or local cache) to identify rivers, roads, parks, and landmarks around `(lat, lon)`. |
-| `note-search` | `text`, `folder?` | Searches local notes in the Puka Shell project space without needing shell `grep`. |
+| `map-lookup` | `lat`, `lon`, `radiusMeters?`, `featureTypes?` | Queries OpenStreetMap Overpass API around `(lat, lon)` for nearby rivers, roads, parks, and landmarks (timeout `8_000` ms). |
+| `mqtt-snapshot` | `topics?` | Returns current cached MQTT state (GPS, motion, telemetry) from `MqttContextProvider`. |
+| `note-search` | `text` | Searches `/var/lib/gomac-tourguide/notes/*.md` in-process without needing shell `grep`. |
 
-### Query Execution Pattern (`mode: "inject"`)
-Following `BojuBot`'s query pattern:
-- When the agent emits a `query` line with `"mode":"inject"`, the backend executes the query and either streams the result card to the UI or injects the structured result into a follow-up turn so the agent can answer accurately (e.g., *"You're looking at the Saint Lawrence River, ~350m south of your current position."*).
+### Round-Trip Execution Rules
+1. During a turn, `actionParser` collects any `{"query":..., "mode":"inject"}` lines emitted by `agy`.
+2. When that `agy` turn finishes (`result`), if inject queries were collected and `injectRound < 3` (max **3 rounds** per user prompt):
+   - `TourGuideBridge` executes the queries in parallel.
+   - Emits a `lookup_result` SSE event so the UI shows a collapsible lookup step inside the same assistant response.
+   - `SessionCoordinator` automatically spawns a follow-up `agy` turn (`--conversation <agyConversationId>`) with stdin:
+     ```text
+     [GOMAC QUERY RESULT]
+     <JSON array of { query, ok, data | error }>
+     ```
+3. If a query fails (e.g., Overpass timeout or offline), `ok: false, error: "<reason>"` is injected so `agy` can explain the gap honestly instead of retrying indefinitely.
+4. If `injectRound === 3` is reached, no further auto-turns are spawned and a notice is appended.
 
 ---
 
-## 4. Permission Gating & Safety
+## 4. Safety & Sanitization
 
-- **Mode Enforcement:** Any bridge action that mutates state outside the chat UI (future HA/MQTT commands, file deletes/moves) checks `permissionMode` (`readonly` / `standard` / `full`) before executing — matching `BojuBot`'s `bridgeActionAllowed` guard.
-- **Confirm-First Protocol:** Destructive or state-changing actions must ask in natural language and wait for explicit user confirmation on the next turn before emitting the action.
-- **Allowlist / Denylist:** Future system commands use an explicit allowlist/denylist with user confirmation for unlisted commands.
+- All `@@GOMAC` card text fields (`label`, `note`, `name`, `category`, `summary`, `message`) are HTML-escaped before DOM insertion.
+- `url` fields are validated against `^https?://` (all other schemes, including `javascript:` and `data:`, are dropped).
+- `request-permission` only *offers* elevation; mode changes happen strictly via explicit user action on `PATCH /api/chat/settings`.
