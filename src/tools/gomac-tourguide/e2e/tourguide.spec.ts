@@ -97,11 +97,9 @@ test.describe("Puka Shell Web UI", () => {
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto(baseUrl);
 
-      // Audio toggle defaults off and persists via localStorage
       await expect(page.locator("#audio-toggle")).not.toBeChecked();
       await page.check("#audio-toggle");
 
-      // 1. XSS sanitization + unsafe card URL stripping + mobile layout
       await page.fill("#prompt-input", "Find a dive bar");
       await page.click("#send-btn");
 
@@ -121,7 +119,6 @@ test.describe("Puka Shell Web UI", () => {
       expect(layout.scrollW).toBeLessThanOrEqual(layout.clientW);
       expect(layout.btnH).toBeGreaterThanOrEqual(44);
 
-      // 2. Autorun chip -> Leaflet show-map-pin + note + toast + permission offer
       await page.click(".chip-btn");
       await expect(page.locator(".msg-assistant", { hasText: "Skill ran!" })).toBeVisible();
       await expect(page.locator(".leaflet-container")).toBeVisible();
@@ -135,23 +132,56 @@ test.describe("Puka Shell Web UI", () => {
       await expect(page.locator(".bridge-card p", { hasText: "Great view" })).toBeVisible();
       await expect(page.locator(".toast", { hasText: "Pin added" })).toBeVisible();
 
-      // 3. Slash menu grouped by category
       await page.fill("#prompt-input", "/around");
       await expect(page.locator(".slash-cat", { hasText: "Exploration" })).toBeVisible();
       await expect(page.locator(".slash-item", { hasText: "/around-me" })).toBeVisible();
       await page.fill("#prompt-input", "");
 
-      // 4. agy_auth shows auth-banner without showing offline-banner
       await page.fill("#prompt-input", "AUTH_FAIL");
       await page.click("#send-btn");
       await expect(page.locator("#auth-banner")).toBeVisible();
       await expect(page.locator("#offline-banner")).toBeHidden();
 
-      // 5. Reload renders history passively and preserves audio toggle
       await page.reload();
       await expect(page.locator("#audio-toggle")).toBeChecked();
       await expect(page.locator(".toast", { hasText: "Pin added" })).toHaveCount(0);
       await expect(page.locator('button:has-text("Permission offer expired")')).toBeDisabled();
+    } finally {
+      await srv.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("reconciles transcript via GET /api/chat when SSE reconnects", async ({ page }) => {
+    const dir = mkdtempSync(join(tmpdir(), "gomac-e2e-sse-"));
+    mkdirSync(join(dir, "skills"), { recursive: true });
+
+    const coord = new SessionCoordinator({
+      binaryPath: createMockAgy(dir),
+      workspaceDir: dir,
+    });
+
+    const srv = new TourGuideHttpServer({
+      host: "127.0.0.1",
+      port: 0,
+      publicDir: PUBLIC_DIR,
+      skillsDir: join(dir, "skills"),
+      coordinator: coord,
+      offlineProbe: new OfflineProbe({
+        cacheMs: 60_000,
+        fetchFn: (async () => new Response(null, { status: 200 })) as typeof fetch,
+      }),
+    });
+
+    const bound = await srv.start();
+    const baseUrl = `http://${bound.host}:${bound.port}`;
+
+    try {
+      await page.goto(baseUrl);
+      await coord.sendMessage("While asleep");
+      await page.reload();
+      await expect(page.locator(".msg-user", { hasText: "While asleep" })).toBeVisible();
+      await expect(page.locator(".msg-assistant strong", { hasText: "River" })).toBeVisible();
     } finally {
       await srv.close();
       rmSync(dir, { recursive: true, force: true });
