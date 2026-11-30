@@ -1,11 +1,9 @@
 import { loadConfig } from "./config.js";
-import { buildSnapshot, createDashboardStores, currentEnergyFlows, redactPositionForPublic } from "./dashboardState.js";
-import { buildLiveUpdate, createLiveStream } from "./liveStream.js";
+import { buildSnapshot, createDashboardStores, currentEnergyFlows } from "./dashboardState.js";
 import { consoleLogger } from "./logger.js";
 import { loadPowerHistory, savePowerHistory } from "./history.js";
 import { connectMqtt } from "./mqttClient.js";
-import { coarsenPosition } from "./positionState.js";
-import { startServer } from "./server.js";
+import { createDashboardServer } from "./server.js";
 import { loadSolarPeakStore, saveSolarPeakStore } from "./solarPeak.js";
 import { summarizePower } from "./victronState.js";
 import { startWeatherPoller } from "./weather.js";
@@ -36,18 +34,14 @@ function persistSolarPeak(): void {
 // The browser polls /snapshot.json for everything (see public/app.js) and
 // also listens on /stream for the fast-changing readings. Both read the
 // same stores, which MQTT keeps current.
-const liveStreamOptions = { ...config.liveStream, logger: consoleLogger };
-const server = startServer(
-  config,
-  consoleLogger,
-  () => buildSnapshot(stores),
-  () => redactPositionForPublic(buildSnapshot(stores)),
-  createLiveStream({ ...liveStreamOptions, getUpdate: () => buildLiveUpdate(summarizePower(stores.victron), stores.position, currentEnergyFlows(stores)) }),
-  createLiveStream({
-    ...liveStreamOptions,
-    getUpdate: () => buildLiveUpdate(summarizePower(stores.victron), coarsenPosition(stores.position), currentEnergyFlows(stores)),
+const server = createDashboardServer(config, consoleLogger, {
+  getSnapshot: () => buildSnapshot(stores),
+  getLiveFields: () => ({
+    power: summarizePower(stores.victron),
+    position: stores.position,
+    flows: currentEnergyFlows(stores),
   }),
-);
+});
 
 connectMqtt(config, stores, consoleLogger, () => {}, persistSolarPeak);
 

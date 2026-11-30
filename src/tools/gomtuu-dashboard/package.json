@@ -11,12 +11,13 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
     "dev": "tsx src/index.ts",
-    "dev:mock": "tsx src/mockServer.ts",
+    "dev:mock": "tsx dev/mockServer.ts",
     "stamp": "tsx src/stampCli.ts",
     "test": "vitest run",
     "test:e2e": "playwright test",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "typecheck:e2e": "tsc -p tsconfig.e2e.json --noEmit"
   },
   "dependencies": {
     "mqtt": "^5.16.1"

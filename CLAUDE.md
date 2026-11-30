@@ -163,6 +163,14 @@ npm test               # vitest run
 npm run typecheck       # tsc --noEmit
 ```
 
+`src/tools/gomtuu-dashboard` also provides:
+```
+npm run dev:mock       # mock telemetry server on :8190/:8191 (no MQTT needed)
+npm run typecheck:e2e  # typecheck dev/ and e2e/ Playwright suite
+npx playwright install --only-shell chromium
+npm run test:e2e       # Playwright E2E suite (desktop + mobile)
+```
+
 **`npm install` in this environment can hit a known npm/arborist bug**
 (`Cannot read properties of null (reading 'edgesOut')`) that's unrelated
 to the package's own `package.json` — reproduces intermittently even on

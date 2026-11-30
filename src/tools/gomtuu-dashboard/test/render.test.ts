@@ -675,11 +675,12 @@ describe("index.html card layout", () => {
 });
 
 describe("buildAltitudeTapeSvg", () => {
-  it("defaults to 0 ft when altitudeM is undefined or NaN", () => {
+  it("renders unknown altitude as em dash rather than 0 ft when altitudeM is undefined or NaN", () => {
     expect(metersToFeet(undefined)).toBe(0);
     const svg = buildAltitudeTapeSvg(undefined);
-    expect(svg).toContain('aria-label="Altitude 0 ft"');
-    expect(svg).toContain(">0</text>");
+    expect(svg).toContain('aria-label="Altitude unknown"');
+    expect(svg).toContain(">—</text>");
+    expect(svg).not.toContain('aria-label="Altitude 0 ft"');
   });
 
   it("converts meters to feet and centers the readout box", () => {

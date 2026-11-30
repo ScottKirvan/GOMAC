@@ -578,8 +578,10 @@ function renderWeather(weather, locationInfo, serverTime, position) {
   }
   const feelsHtml = feelsText ? `<span class="wx-feels">${feelsText}</span>` : "";
 
-  const altM = position?.altitudeM !== undefined && Number.isFinite(position.altitudeM) ? position.altitudeM : 0;
-  const altFt = Math.round(metersToFeet(altM));
+  const hasAlt = position?.altitudeM !== undefined && Number.isFinite(position.altitudeM);
+  const altTitle = hasAlt
+    ? `Altitude: ${Math.round(metersToFeet(position.altitudeM))} ft (${Math.round(position.altitudeM)} m)`
+    : "Altitude: unknown";
 
   body.innerHTML = `
     <div class="wx-content">
@@ -618,8 +620,8 @@ function renderWeather(weather, locationInfo, serverTime, position) {
       ${barSection}
       ${renderForecast(weather.forecast)}
     </div>
-    <div class="wx-alt-tape" title="Altitude: ${altFt} ft (${Math.round(altM)} m)">
-      ${buildAltitudeTapeSvg(altM)}
+    <div class="wx-alt-tape" title="${altTitle}">
+      ${buildAltitudeTapeSvg(position?.altitudeM)}
     </div>
   `;
 
