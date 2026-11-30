@@ -170,6 +170,102 @@ describe("TourGuideHttpServer", () => {
       expect(sseText).toContain("event: user_message");
       expect(sseText).toContain("SSE reply");
       expect(sseText).toContain("event: turn_done");
+
+      // Skills & reset
+      writeFileSync(
+        join(dir, "skills", "dive-bar.md"),
+        "---\ncategory: Local\nparams:\n  - id: vibe\n    type: input\n    label: Vibe\n    required: true\n---\nFind {{vibe}}",
+        "utf8",
+      );
+      const skillsRes = await fetch(`${base}/api/skills`);
+      expect(skillsRes.status).toBe(200);
+      const skillsJson = (await skillsRes.json()) as { skills: Array<{ name: string }> };
+      expect(skillsJson.skills.map((s) => s.name)).toEqual(["dive-bar"]);
+
+      const badSkillRes = await fetch(`${base}/api/chat/message`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ skillName: "dive-bar", params: {} }),
+      });
+      expect(badSkillRes.status).toBe(400);
+
+      const resetRes = await fetch(`${base}/api/chat/reset`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+      });
+      expect(resetRes.status).toBe(200);
+      const chatAfterReset = (await (await fetch(`${base}/api/chat`)).json()) as {
+        turns: unknown[];
+      };
+      expect(chatAfterReset.turns).toEqual([]);
+    } finally {
+      await srv.close();
+    }
+  }, 15_000);
+
+  it("handles /api/models 502, 409 active-turn lock, and /api/chat/abort", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "gomac-http-lock-"));
+    tempDirs.push(dir);
+    mkdirSync(join(dir, "public"), { recursive: true });
+    mkdirSync(join(dir, "skills"), { recursive: true });
+
+    const jsPath = join(dir, "slow-agy.mjs");
+    writeFileSync(
+      jsPath,
+      `
+import { readFileSync } from "node:fs";
+readFileSync(0, "utf8");
+console.log(JSON.stringify({ event: "init", conversation_id: "conv-lock" }));
+setInterval(() => {}, 1000);
+`,
+      "utf8",
+    );
+    const bin = join(dir, "slow-agy.sh");
+    writeFileSync(bin, `#!/bin/sh\nexec "${process.execPath}" "${jsPath}" "$@"\n`, "utf8");
+    chmodSync(bin, 0o755);
+
+    const coord = new SessionCoordinator({ binaryPath: bin, workspaceDir: dir });
+    const srv = new TourGuideHttpServer({
+      host: "127.0.0.1",
+      port: 0,
+      publicDir: join(dir, "public"),
+      skillsDir: join(dir, "skills"),
+      coordinator: coord,
+      offlineProbe: new OfflineProbe({
+        cacheMs: 60_000,
+        fetchFn: (async () => new Response(null, { status: 200 })) as typeof fetch,
+      }),
+      getModels: async () => {
+        throw new Error("cli unavailable");
+      },
+    });
+
+    const bound = await srv.start();
+    const base = `http://${bound.host}:${bound.port}`;
+    try {
+      const modelsRes = await fetch(`${base}/api/models`);
+      expect(modelsRes.status).toBe(502);
+
+      const first = await fetch(`${base}/api/chat/message`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ prompt: "hold" }),
+      });
+      expect(first.status).toBe(202);
+
+      const second = await fetch(`${base}/api/chat/message`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ prompt: "conflict" }),
+      });
+      expect(second.status).toBe(409);
+
+      const abortRes = await fetch(`${base}/api/chat/abort`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+      });
+      expect(abortRes.status).toBe(200);
+      expect(await abortRes.json()).toEqual({ aborted: true });
     } finally {
       await srv.close();
     }
