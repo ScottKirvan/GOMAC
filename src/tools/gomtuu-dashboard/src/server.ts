@@ -115,10 +115,15 @@ export function startServer(
       // Open streams would otherwise keep server.close() from ever resolving.
       liveStream.close();
       publicLiveStream.close();
-      return Promise.all([
+      const closed = Promise.all([
         new Promise<void>((resolve, reject) => httpServer.close((err) => (err ? reject(err) : resolve()))),
         new Promise<void>((resolve, reject) => privateServer.close((err) => (err ? reject(err) : resolve()))),
       ]).then(() => undefined);
+      // close() only drops idle keep-alive sockets; a browser connection with a
+      // request still in flight would otherwise hold shutdown open indefinitely.
+      httpServer.closeAllConnections();
+      privateServer.closeAllConnections();
+      return closed;
     },
   };
 }
