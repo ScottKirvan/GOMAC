@@ -37,6 +37,7 @@ import {
   summarizeConnectivityTargets,
   connectivityWifiHtml,
   starlinkSectionHtml,
+  formatStarlinkOutages15m,
 } from "../public/render.js";
 
 describe("fmt / fmtSigned", () => {
@@ -793,5 +794,38 @@ describe("connectivity helpers", () => {
     expect(offlineHtml).toContain("Starlink · OFFLINE");
     expect(offlineHtml).not.toContain("CONNECTED");
     expect(offlineHtml).not.toContain("Mbps");
+  });
+
+  it("prefers 1-minute windowed Starlink fields and renders 15-minute outage summaries", () => {
+    // Renders even when state1m alone is present
+    const stateOnly = starlinkSectionHtml({ state1m: "OBSTRUCTED" }, {});
+    expect(stateOnly).toContain("Starlink · OBSTRUCTED");
+    expect(stateOnly).toContain("status-pill warn");
+
+    // Prefers state1m, latencyMs1m, pingDropPct1m over single-instant values
+    const html = starlinkSectionHtml(
+      {
+        state: "NO_DOWNLINK",
+        state1m: "CONNECTED",
+        latencyMs: 99,
+        latencyMs1m: 41,
+        pingDropPct: 100,
+        pingDropPct1m: 0.5,
+        outages15mCount: 4,
+        outages15mS: 6.2,
+        outages15mByCause: { OBSTRUCTED: { count: 3, s: 5.4 }, NO_DOWNLINK: { count: 1, s: 0.8 } },
+        history: [],
+      },
+      {},
+    );
+    expect(html).toContain("Starlink · CONNECTED");
+    expect(html).not.toContain("NO_DOWNLINK");
+    expect(html).toContain("41ms");
+    expect(html).toContain("1m avg");
+    expect(html).toContain("0.5% drop (1m)");
+    expect(html).toContain("4 dropouts · 6s offline / 15 min (obstruction)");
+
+    expect(formatStarlinkOutages15m(undefined)).toBe("");
+    expect(formatStarlinkOutages15m({ outages15mCount: 0, outages15mByCause: {} })).toBe("No dropouts / 15 min");
   });
 });
