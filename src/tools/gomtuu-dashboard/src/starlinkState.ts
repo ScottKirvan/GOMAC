@@ -1,4 +1,4 @@
-import type { StarlinkSample, StarlinkTelemetry } from "./types.js";
+import type { StarlinkOutageCause, StarlinkSample, StarlinkTelemetry } from "./types.js";
 
 /**
  * Starlink dish telemetry from `starlink/#` (retained, published on change,
@@ -32,6 +32,12 @@ export interface StarlinkStore {
   gpsSats?: number;
   softwareVersion?: string;
   hardwareVersion?: string;
+  outages15mCount?: number;
+  outages15mS?: number;
+  outages15mByCause?: Record<string, StarlinkOutageCause>;
+  pingDropPct1m?: number;
+  latencyMs1m?: number;
+  state1m?: string;
   history: StarlinkSample[];
 }
 
@@ -59,15 +65,39 @@ function parseBool(payload: string): boolean | undefined {
   return undefined;
 }
 
+/** Rejects anything but an object of {count, s} numbers, so a bad payload can't reach the client. */
+function parseOutagesByCause(payload: string): Record<string, StarlinkOutageCause> | undefined {
+  const trimmed = payload.trim();
+  if (trimmed === "") return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return undefined;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
+  const out: Record<string, StarlinkOutageCause> = {};
+  for (const [cause, value] of Object.entries(parsed)) {
+    if (typeof value !== "object" || value === null) return undefined;
+    const { count, s } = value as Record<string, unknown>;
+    if (typeof count !== "number" || !Number.isFinite(count) || typeof s !== "number" || !Number.isFinite(s)) return undefined;
+    out[cause] = { count, s };
+  }
+  return out;
+}
+
+// The chart plots the 1-minute means: single samples spike on every short dropout.
 function recordStarlinkSample(store: StarlinkStore, now: number): void {
-  if (store.latencyMs === undefined && store.pingDropPct === undefined) return;
+  const latencyMs = store.latencyMs1m;
+  const pingDropPct = store.pingDropPct1m;
+  if (latencyMs === undefined && pingDropPct === undefined) return;
   const last = store.history[store.history.length - 1];
   if (last && now - last.t < HISTORY_THROTTLE_MS) {
-    if (store.latencyMs !== undefined) last.latencyMs = store.latencyMs;
-    if (store.pingDropPct !== undefined) last.pingDropPct = store.pingDropPct;
+    if (latencyMs !== undefined) last.latencyMs = latencyMs;
+    if (pingDropPct !== undefined) last.pingDropPct = pingDropPct;
     return;
   }
-  store.history.push({ t: now, latencyMs: store.latencyMs, pingDropPct: store.pingDropPct });
+  store.history.push({ t: now, latencyMs, pingDropPct });
   if (store.history.length > MAX_HISTORY_SAMPLES) store.history.shift();
 }
 
@@ -91,11 +121,31 @@ export function handleStarlinkMessage(store: StarlinkStore, topic: string, paylo
       return;
     case "starlink/latency_ms":
       store.latencyMs = parseFinite(payload);
-      recordStarlinkSample(store, now);
       return;
     case "starlink/ping_drop_pct":
       store.pingDropPct = parseFinite(payload);
+      return;
+    case "starlink/latency_ms_1m":
+      store.latencyMs1m = parseFinite(payload);
       recordStarlinkSample(store, now);
+      return;
+    case "starlink/ping_drop_pct_1m":
+      store.pingDropPct1m = parseFinite(payload);
+      recordStarlinkSample(store, now);
+      return;
+    case "starlink/state_1m":
+      store.state1m = trimmed || undefined;
+      return;
+    case "starlink/outages_15m_count": {
+      const n = parseFinite(payload);
+      store.outages15mCount = n !== undefined ? Math.round(n) : undefined;
+      return;
+    }
+    case "starlink/outages_15m_s":
+      store.outages15mS = parseFinite(payload);
+      return;
+    case "starlink/outages_15m":
+      store.outages15mByCause = parseOutagesByCause(payload);
       return;
     case "starlink/downlink_mbps":
       store.downlinkMbps = parseFinite(payload);
@@ -171,6 +221,7 @@ export function starlinkTelemetry(store: StarlinkStore): StarlinkTelemetry | und
     rest.state !== undefined ||
     rest.latencyMs !== undefined ||
     rest.pingDropPct !== undefined ||
+    rest.state1m !== undefined ||
     rest.history.length > 0;
   return hasAny ? rest : undefined;
 }

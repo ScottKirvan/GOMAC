@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { redactPositionForPublic } from "../src/dashboardState.js";
+import { buildSnapshot, createDashboardStores, redactPositionForPublic } from "../src/dashboardState.js";
+import { handleStarlinkMessage } from "../src/starlinkState.js";
 import type { DashboardSnapshot } from "../src/types.js";
 
 function fixtureSnapshot(): DashboardSnapshot {
@@ -91,5 +92,42 @@ describe("redactPositionForPublic", () => {
     redactPositionForPublic(original);
     expect(original.position.latitude).toBe(44.37);
     expect(original.weather.sourceLatitude).toBe(44.37);
+  });
+});
+
+describe("starlink windowed metrics in the snapshot", () => {
+  function storesWithWindowed() {
+    const stores = createDashboardStores();
+    handleStarlinkMessage(stores.starlink, "starlink/state_1m", "CONNECTED", 1000);
+    handleStarlinkMessage(stores.starlink, "starlink/ping_drop_pct_1m", "0.8", 1000);
+    handleStarlinkMessage(stores.starlink, "starlink/latency_ms_1m", "35", 1000);
+    handleStarlinkMessage(stores.starlink, "starlink/outages_15m_count", "7", 1000);
+    handleStarlinkMessage(stores.starlink, "starlink/outages_15m_s", "4.7", 1000);
+    handleStarlinkMessage(stores.starlink, "starlink/outages_15m", '{"NO_DOWNLINK":{"count":4,"s":2.4}}', 1000);
+    return stores;
+  }
+
+  it("publishes them under snapshot.starlink", () => {
+    const starlink = buildSnapshot(storesWithWindowed(), 2000).starlink;
+    expect(starlink).toMatchObject({
+      state1m: "CONNECTED",
+      pingDropPct1m: 0.8,
+      latencyMs1m: 35,
+      outages15mCount: 7,
+      outages15mS: 4.7,
+      outages15mByCause: { NO_DOWNLINK: { count: 4, s: 2.4 } },
+      history: [{ t: 1000, latencyMs: 35, pingDropPct: 0.8 }],
+    });
+  });
+
+  it("shows starlink from state_1m alone", () => {
+    const stores = createDashboardStores();
+    handleStarlinkMessage(stores.starlink, "starlink/state_1m", "OBSTRUCTED", 1000);
+    expect(buildSnapshot(stores, 2000).starlink?.state1m).toBe("OBSTRUCTED");
+  });
+
+  it("keeps them in the public snapshot", () => {
+    const snapshot = buildSnapshot(storesWithWindowed(), 2000);
+    expect(redactPositionForPublic(snapshot).starlink).toEqual(snapshot.starlink);
   });
 });
