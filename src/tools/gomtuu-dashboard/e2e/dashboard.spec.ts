@@ -6,6 +6,8 @@ import type { Logger } from "../src/logger.js";
 import { createDashboardServer, type DashboardServer } from "../src/server.js";
 import type { DashboardSnapshot } from "../src/types.js";
 
+const SAME_ORIGIN_CONFIG_JS = `window.GOMAC_API_BASE_PRIVATE = "";\nwindow.GOMAC_API_BASE_PUBLIC = "";\nwindow.GOMAC_WIFI_URL = "";\n`;
+
 const silentLogger: Logger = { info() {}, warn() {}, error() {} };
 
 const MOCK_GEOCODE = {
@@ -23,15 +25,21 @@ const MOCK_GEOCODE = {
 async function startTestServer(
   getSnapshot: () => DashboardSnapshot,
   envOverrides: Record<string, string> = {},
+  overrideConfigJs?: string,
 ) {
   const config = loadConfig({ HTTP_PORT: "0", HTTP_PRIVATE_PORT: "0", ...envOverrides });
-  const server = createDashboardServer(config, silentLogger, {
-    getSnapshot,
-    getLiveFields: () => {
-      const s = getSnapshot();
-      return { power: s.victron.power, position: s.position, flows: s.victron.flows };
+  const server = createDashboardServer(
+    config,
+    silentLogger,
+    {
+      getSnapshot,
+      getLiveFields: () => {
+        const s = getSnapshot();
+        return { power: s.victron.power, position: s.position, flows: s.victron.flows };
+      },
     },
-  });
+    overrideConfigJs,
+  );
 
   await Promise.all([
     new Promise((r) => server.httpServer.once("listening", r)),
@@ -88,11 +96,16 @@ async function installHermeticRoutes(
   });
 }
 
-function trackErrors(page: Page): string[] {
-  const errors: string[] = [];
-  page.on("pageerror", (err) => errors.push(err.message));
+interface PageError {
+  text: string;
+  url: string;
+}
+
+function trackErrors(page: Page): PageError[] {
+  const errors: PageError[] = [];
+  page.on("pageerror", (err) => errors.push({ text: err.message, url: "" }));
   page.on("console", (msg) => {
-    if (msg.type() === "error") errors.push(msg.text());
+    if (msg.type() === "error") errors.push({ text: msg.text(), url: msg.location().url });
   });
   return errors;
 }
@@ -241,9 +254,15 @@ test.describe("GOMAC Dashboard E2E", () => {
     await expect(page.locator("#weatherBody")).toContainText("Near South Philadelphia, Philadelphia County, PA");
     await expect(page.locator("#socNum")).toContainText("2.21kWh");
 
-    // Console logs failed network fetches when offline, so only assert zero uncaught pageerrors.
-    const pageErrors = errors.filter((e) => !e.includes("Failed to load resource") && !e.includes("failed to fetch dashboard snapshot"));
-    expect(pageErrors).toEqual([]);
+    // Only the requests this test blocks on purpose may fail, plus app.js
+    // reporting the resulting failed poll; anything else is a real error.
+    const blocked = [`${privateUrl}/`, `${publicUrl}/snapshot.json`, `${publicUrl}/stream`];
+    const unexpected = errors.filter(
+      (e) =>
+        !(e.text.startsWith("Failed to load resource") && blocked.some((prefix) => e.url.startsWith(prefix))) &&
+        !e.text.startsWith("failed to fetch dashboard snapshot"),
+    );
+    expect(unexpected).toEqual([]);
   });
 
   test("falls back on hanging tailnet probe and switches to tailnet in background", async ({ page }) => {
@@ -307,7 +326,10 @@ test.describe("Service Worker offline shell", () => {
 
   test.beforeEach(async () => {
     const snapshot = createMockSnapshot();
-    const started = await startTestServer(() => snapshot);
+    // Same-origin config, served by the server itself: once sw.js controls the
+    // page, page.route() no longer sees config.js, so the default (production)
+    // config.js must never be what the service worker fetches and caches.
+    const started = await startTestServer(() => snapshot, {}, SAME_ORIGIN_CONFIG_JS);
     server = started.server;
     publicUrl = started.publicUrl;
     privateUrl = started.privateUrl;
@@ -333,13 +355,16 @@ test.describe("Service Worker offline shell", () => {
       }
     });
 
-    // Reload once so sw.js caches the shell, then abort API calls and reload again
+    // Reload once under sw.js control so it caches the shell
     await page.reload();
-    await page.route(`${privateUrl}/**`, (route) => route.abort());
-    await page.route(`${publicUrl}/snapshot.json*`, (route) => route.abort());
-    await page.route(`${publicUrl}/stream*`, (route) => route.abort());
-    await page.reload();
+    await expect(page.locator("#connState")).toHaveText(/^live/);
 
+    // Take the server down entirely: only sw.js's cache can serve the shell now
+    await server!.close();
+    server = undefined;
+    const offline = await page.reload();
+
+    expect(offline?.fromServiceWorker()).toBe(true);
     await expect(page.locator("#connState")).toContainText("offline · cached");
     await expect(page.locator("#socNum")).toContainText("2.21kWh");
   });
