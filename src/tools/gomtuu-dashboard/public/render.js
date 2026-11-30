@@ -366,8 +366,9 @@ export function formatStarlinkOutages15m(starlink) {
   if (count === undefined || !Number.isFinite(count)) return "";
   if (count === 0) return "No dropouts / 15 min";
 
-  const secPart = starlink.outages15mS !== undefined && Number.isFinite(starlink.outages15mS)
-    ? ` · ${Math.round(starlink.outages15mS)}s offline`
+  const s = starlink.outages15mS;
+  const secPart = s !== undefined && Number.isFinite(s)
+    ? ` · ${s < 10 ? s.toFixed(1) : Math.round(s)}s offline`
     : "";
   let causePart = "";
   const byCause = starlink.outages15mByCause;

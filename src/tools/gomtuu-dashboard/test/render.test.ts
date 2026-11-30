@@ -823,8 +823,10 @@ describe("connectivity helpers", () => {
     expect(html).toContain("41ms");
     expect(html).toContain("1m avg");
     expect(html).toContain("0.5% drop (1m)");
-    expect(html).toContain("4 dropouts · 6s offline / 15 min (obstruction)");
+    expect(html).toContain("4 dropouts · 6.2s offline / 15 min (obstruction)");
 
+    expect(formatStarlinkOutages15m({ outages15mCount: 1, outages15mS: 0.4 })).toBe("1 dropout · 0.4s offline / 15 min");
+    expect(formatStarlinkOutages15m({ outages15mCount: 2, outages15mS: 12.7 })).toBe("2 dropouts · 13s offline / 15 min");
     expect(formatStarlinkOutages15m(undefined)).toBe("");
     expect(formatStarlinkOutages15m({ outages15mCount: 0, outages15mByCause: {} })).toBe("No dropouts / 15 min");
   });
