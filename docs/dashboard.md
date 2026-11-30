@@ -64,6 +64,7 @@ The server connects to `MQTT_HOST:MQTT_PORT` (default `127.0.0.1:1883`) using a 
 | `gps/phone/#` | Phone GPS → MQTT bridge (via Home Assistant) | `position` (`latitude`, `longitude`, `accuracy_m`, `altitude_m`, `speed_mps`, `course_deg`). |
 | `ping-monitor/#` | `ping-monitor` (minutely checks to `8.8.8.8`, `1.1.1.1`, gateway) | `connectivity` per-target status and an in-memory RTT / success history ring buffer. |
 | `starlink/power_w`, `starlink/availability` | Starlink dish collector | Starlink draw watts (with 2-minute peak tracking) and availability for energy flow balancing. |
+| `starlink/state_1m`, `starlink/ping_drop_pct_1m`, `starlink/latency_ms_1m`, `starlink/outages_15m`, `starlink/outages_15m_count`, `starlink/outages_15m_s` | Starlink dish collector (windowed, from the dish's own history) | `snapshot.starlink.state1m`, `pingDropPct1m`, `latencyMs1m`, `outages15mByCause`, `outages15mCount`, `outages15mS`. The latency/drop chart history records the 1-minute values, not the single-sample `latency_ms`/`ping_drop_pct`. |
 
 ### 2. Local State Persistence (`history.ts`, `solarPeak.ts`)
 

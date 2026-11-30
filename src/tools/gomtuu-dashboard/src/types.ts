@@ -162,10 +162,16 @@ export interface ConnectivitySample {
   avgRttMs?: number;
 }
 
+/** Chart point: the collector's 1-minute means (`latencyMs1m`/`pingDropPct1m`), not single samples. */
 export interface StarlinkSample {
   t: number;
   latencyMs?: number;
   pingDropPct?: number;
+}
+
+export interface StarlinkOutageCause {
+  count: number;
+  s: number;
 }
 
 export interface StarlinkTelemetry {
@@ -189,6 +195,16 @@ export interface StarlinkTelemetry {
   gpsSats?: number;
   softwareVersion?: string;
   hardwareVersion?: string;
+  /** Outages overlapping the last 15 minutes, from the dish's outage log. */
+  outages15mCount?: number;
+  /** Outage seconds within the last 15 minutes. */
+  outages15mS?: number;
+  /** The same, per cause (e.g. "OBSTRUCTED"); empty when there were none. */
+  outages15mByCause?: Record<string, StarlinkOutageCause>;
+  pingDropPct1m?: number;
+  latencyMs1m?: number;
+  /** "CONNECTED" unless the last minute had 5 s or more of outage; then its main cause. */
+  state1m?: string;
   history: StarlinkSample[];
 }
 
