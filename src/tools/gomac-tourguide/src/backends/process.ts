@@ -1,29 +1,14 @@
-import { execSync, spawn, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 
 /**
- * Start a CLI binary with `args`. Never put user content in `args` — write it to stdin instead.
+ * Start a CLI binary with `args` on Linux. User content goes to stdin, never `args`.
  */
 export function launchCli(
   binaryPath: string,
   args: string[],
   cwd: string,
-  baseEnv: Record<string, string>,
+  env: Record<string, string>,
 ): ChildProcess {
-  const env = { ...baseEnv };
-  delete env["CLAUDECODE"];
-
-  if (process.platform === "win32") {
-    const ps = (s: string) => `'${s.replace(/'/g, "''")}'`;
-    const psCmd = `& ${ps(binaryPath)} ${args.map(ps).join(" ")}`;
-    return spawn("powershell.exe", ["-NonInteractive", "-Command", psCmd], {
-      cwd,
-      env,
-      stdio: ["pipe", "pipe", "pipe"],
-      shell: false,
-      windowsHide: true,
-    });
-  }
-
   return spawn(binaryPath, args, {
     cwd,
     env,
@@ -32,9 +17,6 @@ export function launchCli(
   });
 }
 
-/**
- * Run a CLI to completion and resolve with its stdout.
- */
 export async function runCli(
   binaryPath: string,
   args: string[],
@@ -46,9 +28,6 @@ export async function runCli(
   return (await runCliCapture(binaryPath, args, cwd, env, timeoutMs, stdin)).stdout;
 }
 
-/**
- * Like runCli, but resolves with both stdout and stderr.
- */
 export function runCliCapture(
   binaryPath: string,
   args: string[],
@@ -108,21 +87,16 @@ export function runCliCapture(
 }
 
 /**
- * Kill a spawned CLI process and its process tree.
+ * Send `signal` (default `SIGTERM`) to a spawned CLI process.
  */
-export function killProcess(proc: ChildProcess): void {
+export function killProcess(
+  proc: ChildProcess,
+  signal: NodeJS.Signals = "SIGTERM",
+): void {
   if (!proc.pid) return;
-  if (process.platform === "win32") {
-    try {
-      execSync(`taskkill /F /T /PID ${proc.pid}`, { stdio: "ignore" });
-    } catch {
-      // Process may have already exited.
-    }
-  } else {
-    try {
-      proc.kill("SIGTERM");
-    } catch {
-      // Process may have already exited.
-    }
+  try {
+    proc.kill(signal);
+  } catch {
+    // Process may have already exited.
   }
 }
