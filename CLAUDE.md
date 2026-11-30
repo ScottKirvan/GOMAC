@@ -132,6 +132,8 @@ GOMAC
 │   └── dev/                 # GOMAC project docs — see above
 ├── src
 │   ├── integrations/pianobar        # Pandora/pianobar bridge daemon -> MQTT (gomac/pandora/*)
+│   ├── tools/gomac-tourguide        # Puka Shell Tour Guide -- agy CLI harness, MQTT GPS context,
+│   │                                  # @@GOMAC UI bridge, skills, and phone-first chat UI
 │   └── tools/gomtuu-dashboard        # Live telemetry dashboard -- polls MQTT + Open-Meteo,
 │                                      # serves GET /snapshot.json + a static frontend
 ├── CONTRIBUTING.md
@@ -154,14 +156,20 @@ npm run docs:preview   # preview the built site
 ```
 
 Each package under `src/` (e.g. `src/integrations/pianobar`,
-`src/tools/gomtuu-dashboard`) follows the same scripts — `cd` into it first:
+`src/tools/gomtuu-dashboard`, `src/tools/gomac-tourguide`) follows the same scripts — `cd` into it first:
 ```
 npm install
 npm run dev         # tsx, runs straight from src/
-npm run build        # tsc -> dist/
+npm run build        # tsc -> dist/ (tourguide also copies public/vendor/)
 npm start             # node dist/index.js
 npm test               # vitest run
 npm run typecheck       # tsc --noEmit
+```
+
+`src/tools/gomac-tourguide` also provides:
+```
+npm run build:vendor   # copies marked, dompurify, leaflet into public/vendor/
+npm run test:e2e       # Playwright E2E suite (phone + desktop)
 ```
 
 `src/tools/gomtuu-dashboard` also provides:

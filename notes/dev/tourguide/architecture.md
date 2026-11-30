@@ -38,21 +38,22 @@ flowchart LR
 
 ## 2. Deployment & Sandbox Topology on TheFlea
 
-- **Process Model:** Single Node.js process managed by `systemd` (`gomac-tourguide.service`), running from `/home/scott/gomac-deploy/src/tools/gomac-tourguide`.
+- **Process Model:** Single Node.js process managed by `systemd` (`gomac-tourguide.service`), running from `/opt/gomac/tourguide` (built in `/home/scott/gomac-deploy` and copied with `dist/`, `public/`, `skills/`, `package.json`, and production `node_modules`).
 - **Network Exposure:**
   - Binds **only** to `127.0.0.1:8092`.
   - Exposed exclusively to the private Tailscale tailnet via `tailscale serve`.
   - **Never** exposed on Tailscale Funnel.
 - **OS Sandbox & Dedicated User:**
-  - Runs as dedicated unprivileged user `gomac-tourguide` with `StateDirectory=gomac-tourguide` (`/var/lib/gomac-tourguide`) and `HOME=/var/lib/gomac-tourguide`.
-  - `systemd` directives: `ProtectSystem=strict`, `ProtectHome=yes`, `ReadWritePaths=/var/lib/gomac-tourguide`.
-  - This enforces workspace isolation at the OS level (rather than relying on prompt rules), protecting `/home/scott`, `/etc`, and the deploy checkout even if web search returns prompt-injected content or the user enables `full` mode.
+  - Runs as dedicated unprivileged user `gomac-tourguide` with `StateDirectory=gomac-tourguide` (`/var/lib/gomac-tourguide`).
+  - `HOME=/var/lib/gomac-tourguide/home` (`agy` config, SQLite store, and credentials) is separate from `TOURGUIDE_WORKSPACE=/var/lib/gomac-tourguide/workspace` (`INSTRUCTIONS.md`, `notes/`, `skills/`, `sessions/`).
+  - `systemd` directives: `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `ReadWritePaths=/var/lib/gomac-tourguide`.
+  - Empirically tested against `agy 1.5.18` (Windows): `--mode accept-edits` does **not** restrict writes to `cwd` — a Standard-mode conversation can write into `HOME` by absolute path (`EXISTS_OUTSIDE: True`). Thus `systemd` `ReadWritePaths=/var/lib/gomac-tourguide` combined with `ReadOnlyPaths` on `$HOME/.gemini/antigravity-cli/settings.json`, `$HOME/.gemini/config`, and `$TOURGUIDE_WORKSPACE/.gemini` (plus memory-only `permissionMode` and deploy-time agent sync) enforces the boundary.
 - **TheFlea System-Level Handoff (TheFlea Session):**
   Per `CLAUDE.md`, system-level setup is handled by the TheFlea session (not GOMAC code PRs):
-  1. Create `gomac-tourguide` system user and `/var/lib/gomac-tourguide` (`StateDirectory`).
-  2. Install `agy` CLI and authenticate it once as the `gomac-tourguide` user (`HOME=/var/lib/gomac-tourguide`).
+  1. Create `gomac-tourguide` system user, `/opt/gomac/tourguide` (and any `sudo` copy rule), `/var/lib/gomac-tourguide/home`, and `/var/lib/gomac-tourguide/workspace`.
+  2. Install `agy` CLI and authenticate it once as the `gomac-tourguide` user (`HOME=/var/lib/gomac-tourguide/home`).
   3. Create Mosquitto user `gomac-tourguide` with read-only ACL on `gps/phone/#` and configured telemetry topics.
-  4. Install `/etc/systemd/system/gomac-tourguide.service` (and env file for vehicle config / workspace path).
+  4. Install `/etc/systemd/system/gomac-tourguide.service` (and `/etc/gomac/tourguide.env`).
   5. Configure `tailscale serve` on port `8092` and verify `tailscale funnel status` shows no Funnel on `8092`.
 
 ---

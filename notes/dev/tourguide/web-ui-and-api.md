@@ -29,7 +29,7 @@ The frontend is served as static HTML/CSS/JS from `public/` (with `marked`, `DOM
 ### Read / Status Endpoints
 - `GET /` — Serves `public/index.html` and locally bundled static assets.
 - `GET /api/status` — `{ online, mqttConnected, gps, permissionMode, activeModel, turnActive, version }`.
-- `GET /api/skills` — Parsed `SkillDef[]` from `/var/lib/gomac-tourguide/skills/`.
+- `GET /api/skills` — Parsed `SkillDef[]` from `/var/lib/gomac-tourguide/workspace/skills/`.
 - `GET /api/models` — Available `agy` models (cached from `agy models`).
 - `GET /api/chat` — Current continuous conversation metadata (`permissionMode`, `model`, `turnActive`) and transcript turns.
 
