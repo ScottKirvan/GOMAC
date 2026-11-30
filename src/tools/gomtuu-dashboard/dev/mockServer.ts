@@ -15,18 +15,17 @@ const config = loadConfig({
 // probing production Tailscale endpoints.
 const MOCK_CONFIG_JS = `window.GOMAC_API_BASE_PRIVATE = "";\nwindow.GOMAC_API_BASE_PUBLIC = "";\nwindow.GOMAC_WIFI_URL = "";\n`;
 
-const snapshot = createMockSnapshot();
-
+// Rebuilt per request so every reading stays as fresh as the fixture
+// intends; a snapshot built once at startup goes stale after a few minutes.
 const server = createDashboardServer(
   config,
   consoleLogger,
   {
-    getSnapshot: () => ({ ...snapshot, serverTime: Date.now() }),
-    getLiveFields: () => ({
-      power: snapshot.victron.power,
-      position: snapshot.position,
-      flows: snapshot.victron.flows,
-    }),
+    getSnapshot: () => createMockSnapshot(),
+    getLiveFields: () => {
+      const snapshot = createMockSnapshot();
+      return { power: snapshot.victron.power, position: snapshot.position, flows: snapshot.victron.flows };
+    },
   },
   MOCK_CONFIG_JS,
 );
