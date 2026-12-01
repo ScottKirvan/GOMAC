@@ -110,8 +110,13 @@ test.describe("Puka Shell Web UI", () => {
       await expect(page.locator("#audio-toggle")).not.toBeChecked();
       await page.check("#audio-toggle");
 
+      const msgReqPromise = page.waitForRequest(
+        (req) => req.url().endsWith("/api/chat/message") && req.method() === "POST",
+      );
       await page.fill("#prompt-input", "Find a dive bar");
       await page.click("#send-btn");
+      const msgReq = await msgReqPromise;
+      expect(JSON.parse(msgReq.postData() ?? "{}").audioEnabled).toBe(true);
 
       await expect(page.locator(".msg-assistant strong", { hasText: "River" })).toBeVisible();
       const xssFlag = await page.evaluate(() => (window as unknown as { __xss?: boolean }).__xss);

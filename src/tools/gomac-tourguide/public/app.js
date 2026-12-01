@@ -477,7 +477,7 @@
       const res = await fetchWithTimeout(apiUrl("/api/chat/message"), {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ ...payload, audioEnabled: audioToggle.checked }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({ error: "Request failed" }));

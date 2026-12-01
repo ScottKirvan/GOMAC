@@ -370,10 +370,13 @@ export class TourGuideHttpServer {
       return;
     }
 
+    const audioEnabled = body["audioEnabled"] === true;
     this.broadcast("user_message", { content: displayPrompt });
 
     void this.coordinator
-      .sendMessage(prompt, {
+      .sendMessage(
+        prompt,
+        {
         onTurnStart: (turnId) => this.broadcast("turn_start", { turnId }),
         onThoughtDelta: (text) => this.broadcast("thought_delta", { text }),
         onTextPreview: (text) => this.broadcast("text_preview", { text }),
@@ -404,7 +407,9 @@ export class TourGuideHttpServer {
           }
           this.broadcast("turn_done", done);
         },
-      })
+        },
+        { audioEnabled },
+      )
       .catch((err) => {
         this.broadcast("turn_error", {
           message: err instanceof Error ? err.message : "Turn failed",

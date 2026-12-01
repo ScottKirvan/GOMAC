@@ -49,7 +49,7 @@ The frontend is static HTML/CSS/JS in `public/` (with `marked`, `DOMPurify`, and
 - `GET /api/chat` — Current continuous conversation metadata (`permissionMode`, `model`, `turnActive`) and transcript turns.
 
 ### Action / Turn Endpoints
-- `POST /api/chat/message` — Starts an `agy` turn (`{ prompt, skillName?, params? }`). Returns `409 Conflict` if a turn is already active, or `503 Service Unavailable` immediately when offline.
+- `POST /api/chat/message` — Starts an `agy` turn (`{ prompt, skillName?, params?, audioEnabled? }`). When `audioEnabled` is `true`, `[GOMAC SPEAKING MODE]` is included so the agent emits both written Markdown and a `@@GOMAC {"action":"speak",...}` directive. Returns `409 Conflict` if a turn is already active, or `503 Service Unavailable` immediately when offline.
 - `POST /api/chat/abort` — Sends `SIGTERM` (then `SIGKILL` after 3s) to the active `agy` process and persists any partial reply.
 - `POST /api/chat/reset` — Archives the current transcript and clears `agyConversationId`.
 - `PATCH /api/chat/settings` — Updates `{ permissionMode?, model? }` (server-validated; `full` is only settable via this explicit user-initiated endpoint).
