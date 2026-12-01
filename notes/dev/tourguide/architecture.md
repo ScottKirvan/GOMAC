@@ -6,10 +6,11 @@
 
 ## 1. High-Level Architecture
 
-`gomac-tourguide` is a standalone TypeScript/Node daemon (`src/tools/gomac-tourguide/`) running on **TheFlea**, following the same loopback-HTTP + `systemd` + Tailscale Serve deployment pattern as `gomtuu-dashboard`.
+`gomac-tourguide` uses the **same service/client model as `gomtuu-dashboard`**: a static client on GitHub Pages (`https://www.scottkirvan.com/GOMAC/tourguide/`) calling a backend API, a standalone TypeScript/Node daemon (`src/tools/gomac-tourguide/`) on **TheFlea** behind loopback HTTP + `systemd` + Tailscale Serve. Unlike the dashboard, there is no public (Funnel) backend: off the tailnet the client shows **Disconnected** and no data.
 
 ```mermaid
 flowchart LR
+    Pages["GitHub Pages (static client, www.scottkirvan.com)"]
     Browser["Web Browser (Phone / Display Pi / Laptop)"]
     TS["Tailscale Serve (Tailnet-Only HTTPS, Port 8092)"]
     HTTP["Node HTTP + SSE Server (127.0.0.1:8092)"]
@@ -21,7 +22,8 @@ flowchart LR
     MQTT["Mosquitto MQTT Broker (127.0.0.1:1883)"]
     Space["Workspace (/var/lib/gomac-tourguide)"]
 
-    Browser <-->|"HTTPS / SSE"| TS
+    Pages -->|"loads client"| Browser
+    Browser <-->|"HTTPS / SSE (CORS, tailnet only)"| TS
     TS <-->|"Loopback HTTP"| HTTP
     HTTP <--> Coord
     Coord <--> Agy
@@ -38,11 +40,12 @@ flowchart LR
 
 ## 2. Deployment & Sandbox Topology on TheFlea
 
-- **Process Model:** Single Node.js process managed by `systemd` (`gomac-tourguide.service`), running from `/opt/gomac/tourguide` (built in `/home/scott/gomac-deploy` and copied with `dist/`, `public/`, `skills/`, `package.json`, and production `node_modules`).
+- **Process Model:** Single Node.js process managed by `systemd` (`gomac-tourguide.service`), running from `/opt/gomac/tourguide` (built in a separate worktree, not `/home/scott/gomac-deploy`, whose checkout the dashboard serves `public/` from, and copied with `dist/`, `public/`, `skills/`, `package.json`, and production `node_modules`).
 - **Network Exposure:**
   - Binds **only** to `127.0.0.1:8092`.
   - Exposed exclusively to the private Tailscale tailnet via `tailscale serve`.
   - **Never** exposed on Tailscale Funnel.
+  - Accepts cross-origin API calls only from the trusted Pages origin (`TOURGUIDE_ORIGIN`, default `https://www.scottkirvan.com`); see `web-ui-and-api.md`.
 - **OS Sandbox & Dedicated User:**
   - Runs as dedicated unprivileged user `gomac-tourguide` with `StateDirectory=gomac-tourguide` (`/var/lib/gomac-tourguide`).
   - `HOME=/var/lib/gomac-tourguide/home` (`agy` config, SQLite store, and credentials) is separate from `TOURGUIDE_WORKSPACE=/var/lib/gomac-tourguide/workspace` (`INSTRUCTIONS.md`, `notes/`, `skills/`, `sessions/`).
@@ -73,8 +76,8 @@ Domain-agnostic modules adapted from `BojuBot`:
 ### Layer B — GOMAC / Puka Shell Specific
 - **`mqtt/MqttContextProvider.ts`**: Subscribes to Mosquitto (`gps/phone/*` and telemetry) and formats `[GOMAC LIVE CONTEXT]`.
 - **`bridge/TourGuideBridge.ts`**: Dispatches `@@GOMAC` browser actions over SSE and executes backend queries (`mqtt-snapshot`, `map-lookup`, `note-search`).
-- **`server/HttpServer.ts`**: Static asset server (`public/`), REST endpoints, offline probe, and SSE stream (`/api/stream`).
-- **`public/`**: Phone-first continuous chat frontend (static HTML/CSS/JS + locally bundled `marked`, `DOMPurify`, and `leaflet`).
+- **`server/HttpServer.ts`**: Static asset server (`public/`, same-origin copy), REST endpoints with CORS for the trusted Pages origin, offline probe, and SSE stream (`/api/stream`).
+- **`public/`**: Phone-first continuous chat frontend (static HTML/CSS/JS + locally bundled `marked`, `DOMPurify`, and `leaflet`), published to GitHub Pages and also served same-origin by the backend; `config.js` sets the API base.
 
 ---
 
@@ -82,7 +85,7 @@ Domain-agnostic modules adapted from `BojuBot`:
 
 1. User submits a message (or triggers a skill) → `POST /api/chat/message`.
 2. `SessionCoordinator` acquires the single-turn lock (returning `409 Conflict` if a turn is already active), appends the raw user prompt to `TranscriptStore`, and prepends `[GOMAC LIVE CONTEXT]` (and `INSTRUCTIONS.md` on turn 1) for `agy` stdin.
-3. `antigravity.ts` spawns `agy` (with `cwd=/var/lib/gomac-tourguide`, `HOME=/var/lib/gomac-tourguide`, `--agent gomac-tourguide` on turn 1, mode flags, and `--conversation <id>` on resumed turns).
+3. `antigravity.ts` spawns `agy` (with `cwd=/var/lib/gomac-tourguide/workspace`, `HOME=/var/lib/gomac-tourguide/home`, `--agent gomac-tourguide` on turn 1, mode flags, and `--conversation <id>` on resumed turns).
 4. During `step_update` streaming:
    - `actionParser` intercepts `@@GOMAC` lines, strips them from visible text, and collects `action` vs. `query` items.
    - Browser `action` items emit immediately as `bridge_action` SSE events.

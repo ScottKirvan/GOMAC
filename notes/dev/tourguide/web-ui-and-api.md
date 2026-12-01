@@ -6,7 +6,18 @@
 
 ## 1. Web UI Design (Phone-First Continuous Chat)
 
-The frontend is served as static HTML/CSS/JS from `public/` (with `marked`, `DOMPurify`, and `leaflet` bundled locally — zero external CDN dependency) and provides a **single continuous chat panel** shared across anyone on the tailnet (Scott and Wendy). Visual implementation requires a rendered mockup approved by the navigator before shipping (per `CLAUDE.md` rule 11).
+The frontend is static HTML/CSS/JS in `public/` (with `marked`, `DOMPurify`, and `leaflet` bundled locally — zero external CDN dependency) and provides a **single continuous chat panel** shared across anyone on the tailnet (Scott and Wendy). Visual implementation requires a rendered mockup approved by the navigator before shipping (per `CLAUDE.md` rule 11).
+
+### Hosting: Same Service/Client Model as the Dashboard
+- **Primary entry point:** GitHub Pages at `https://www.scottkirvan.com/GOMAC/tourguide/`, published the same way as `gomtuu-dashboard` (a `docs/public/tourguide` symlink to the package's `public/`, deployed by the docs workflow). The Pages copy must include the bundled `marked`, `DOMPurify`, and `leaflet` files; it may not fall back to a CDN.
+- **API base:** a committed `public/config.js` sets `GOMAC_TOURGUIDE_API_BASE` (default `https://theflea.tail6388a4.ts.net:8092`). A blank value means same-origin, which is what the copy served by the backend on `:8092` uses. Every `fetch` and the `EventSource` go through this base.
+- **No public backend:** there is no Funnel endpoint and no redacted public view. The base always points at the tailnet-only API.
+- **Browser permission:** Chrome asks for permission before a public page can reach a tailnet (private-network) address; the first visit on each browser shows that prompt, as with the dashboard.
+
+### Connection States
+- **Disconnected** — the API base is unreachable (not on the tailnet, Tailscale off, TheFlea down, or the browser permission not granted). The page shows "Disconnected — connect to the tailnet", renders **no** transcript, skills, GPS, or status, disables the composer, and retries in the background. Nothing from the conversation is cached in browser storage, so nothing appears off the tailnet.
+- **Offline** — the API is reachable but upstream cloud AI is not (FR-8). The transcript and local features stay available; new turns are rejected.
+- **Online** — normal operation.
 
 ### Phone-First Layout & Ergonomics
 - **Single-Column Responsive Chat:** Designed primarily for mobile portrait screens, scaling cleanly to tablet/desktop. All interactive controls use ≥44px tap targets, with **no hover-only** information or actions.
@@ -27,7 +38,7 @@ The frontend is served as static HTML/CSS/JS from `public/` (with `marked`, `DOM
 ## 2. HTTP & SSE API Contract (`127.0.0.1:8092`)
 
 ### Read / Status Endpoints
-- `GET /` — Serves `public/index.html` and locally bundled static assets.
+- `GET /` — Serves `public/index.html` and locally bundled static assets same-origin on `:8092` (the Pages copy is the primary entry point).
 - `GET /api/status` — `{ online, mqttConnected, gps, permissionMode, activeModel, turnActive, version }`.
 - `GET /api/skills` — Parsed `SkillDef[]` from `/var/lib/gomac-tourguide/workspace/skills/`.
 - `GET /api/models` — Available `agy` models (cached from `agy models`).
@@ -38,6 +49,13 @@ The frontend is served as static HTML/CSS/JS from `public/` (with `marked`, `DOM
 - `POST /api/chat/abort` — Sends `SIGTERM` (then `SIGKILL` after 3s) to the active `agy` process and persists any partial reply.
 - `POST /api/chat/reset` — Archives the current transcript and clears `agyConversationId`.
 - `PATCH /api/chat/settings` — Updates `{ permissionMode?, model? }` (server-validated; `full` is only settable via this explicit user-initiated endpoint).
+
+### Cross-Origin Access (Pages Client)
+- The trusted client origin is configured by `TOURGUIDE_ORIGIN` (default `https://www.scottkirvan.com`).
+- Every `/api/*` route, including `/api/stream`, answers requests from that exact origin with `Access-Control-Allow-Origin: <origin>` (never `*`) and `Vary: Origin`. No cookies or credentials are used.
+- `OPTIONS` preflights from the trusted origin are answered with the allowed methods (`GET`, `POST`, `PATCH`) and the `content-type` header.
+- Mutation checks: a cross-site `POST`/`PATCH` is accepted only when its `Origin` exactly equals `TOURGUIDE_ORIGIN`; every other cross-site request is rejected as before. The JSON content-type requirement still applies.
+- Trust level (navigator decision, 2026-12-01): the trusted origin may do everything the same-origin client can, Full mode included. The accepted risk is recorded in the PRD's non-functional requirements.
 
 ### Live Event Stream (`GET /api/stream`)
 Server-Sent Events (SSE) pushing live updates:
