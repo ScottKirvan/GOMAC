@@ -24,6 +24,7 @@ export interface ExtractResult {
 
 export interface ExtractOptions {
   logMalformed?: boolean;
+  prefix?: string;
 }
 
 export function extractGomacDirectives(
@@ -34,10 +35,11 @@ export function extractGomacDirectives(
   const queries: GomacQuery[] = [];
   const kept: string[] = [];
   const logMalformed = options?.logMalformed !== false;
+  const prefix = options?.prefix ?? GOMAC_PREFIX;
 
   for (const line of text.split(/\r?\n/)) {
-    if (line.startsWith(GOMAC_PREFIX)) {
-      const jsonPart = line.slice(GOMAC_PREFIX.length).trim();
+    if (line.startsWith(prefix)) {
+      const jsonPart = line.slice(prefix.length).trim();
       try {
         const parsed = JSON.parse(jsonPart) as Record<string, unknown>;
         if (typeof parsed["action"] === "string") {

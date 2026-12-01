@@ -540,21 +540,28 @@ test.describe("Puka Shell Web UI", () => {
       await expect(page.locator("#slash-menu")).toContainText("/audit-instructions");
       await expect(page.locator("#slash-menu")).toContainText("/around-me");
 
-      // Filtering and running /help shows help card/toast without starting an agy turn.
+      // Filtering and running /help shows help toast without starting an agy turn.
       await page.fill("#prompt-input", "/help");
+      await expect(page.locator("#slash-menu .slash-item-name", { hasText: "/help" })).toBeVisible();
       await page.click('#slash-menu .slash-item:has-text("/help")');
       await expect(page.locator("#toast-area")).toContainText("Puka Shell");
 
-      // Running a stubbed command (/show-sessions) shows stub notice.
+      // Button mode opens dedicated search box, shows empty state, and supports keyboard selection.
       await page.click("#slash-btn");
-      await expect(page.locator("#slash-menu")).toBeVisible();
-      await page.click('#slash-menu .slash-item:has-text("/show-sessions")');
+      await expect(page.locator("#slash-menu .slash-search")).toBeVisible();
+      await page.fill("#slash-menu .slash-search", "zzzz-nonexistent");
+      await expect(page.locator("#slash-menu .slash-empty")).toHaveText("No matching commands");
+
+      await page.fill("#slash-menu .slash-search", "show-sessions");
+      await page.press("#slash-menu .slash-search", "Enter");
       await expect(page.locator("#toast-area")).toContainText("not supported");
 
-      // Running /usage fetches /api/usage and renders the plan usage card in #chat-stream.
+      // Running /usage fetches /api/usage and renders the BojuBot-style usage card in #chat-stream.
       await page.click("#slash-btn");
       await page.click('#slash-menu .slash-item:has-text("/usage")');
-      await expect(page.locator("#chat-stream")).toContainText("5h Remaining: 88%");
+      await expect(page.locator("#chat-stream .msg-system.usage-card")).toContainText(
+        "5h Remaining: 88%",
+      );
     } finally {
       await srv.close();
       rmSync(dir, { recursive: true, force: true });

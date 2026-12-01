@@ -173,8 +173,7 @@
     gpsPill.textContent = "GPS: --";
     chatStream.innerHTML = "";
     skillChips.innerHTML = "";
-    slashMenu.innerHTML = "";
-    slashMenu.classList.add("hidden");
+    closeSlashMenu();
     skills = [];
     modelSelect.innerHTML = '<option value="">Default</option>';
     activeBubble = null;
@@ -552,12 +551,8 @@
         description: "Show Antigravity plan limits and session token usage",
         action: async () => {
           const card = document.createElement("div");
-          card.className = "msg msg-assistant";
-          const pre = document.createElement("pre");
-          pre.style.margin = "0";
-          pre.style.whiteSpace = "pre-wrap";
-          pre.textContent = "Checking plan usage…";
-          card.appendChild(pre);
+          card.className = "msg msg-system usage-card";
+          card.textContent = "Checking plan usage…";
           chatStream.appendChild(card);
           chatStream.scrollTop = chatStream.scrollHeight;
 
@@ -566,12 +561,12 @@
             const res = await fetch(apiUrl("/api/usage"));
             const data = await res.json().catch(() => ({}));
             if (res.ok && data.usage) {
-              pre.textContent = `${data.usage}\n\n${sessionLine}`;
+              card.textContent = `${data.usage}\n\n${sessionLine}`;
             } else {
-              pre.textContent = `Couldn't get plan usage: ${data.error || "unknown error"}\n\n${sessionLine}`;
+              card.textContent = `Couldn't get plan usage: ${data.error || "unknown error"}\n\n${sessionLine}`;
             }
           } catch {
-            pre.textContent = `Couldn't get plan usage: API unreachable\n\n${sessionLine}`;
+            card.textContent = `Couldn't get plan usage: API unreachable\n\n${sessionLine}`;
           }
           chatStream.scrollTop = chatStream.scrollHeight;
         },
@@ -760,10 +755,27 @@
     return cmds;
   }
 
-  function renderSlashMenu(query) {
+  let slashMenuMode = null; // "button" | "inline" | null
+  let slashFiltered = [];
+  let slashHighlightIdx = -1;
+  let slashSearchEl = null;
+  let slashListEl = null;
+
+  function closeSlashMenu() {
+    slashMenuMode = null;
+    slashFiltered = [];
+    slashHighlightIdx = -1;
+    slashSearchEl = null;
+    slashListEl = null;
+    slashMenu.innerHTML = "";
+    slashMenu.classList.add("hidden");
+  }
+
+  function renderSlashList(query) {
+    if (!slashListEl) return;
     const q = query.toLowerCase().trim();
     const all = buildSlashCommands();
-    const matched = q
+    slashFiltered = q
       ? all.filter(
           (c) =>
             c.name.toLowerCase().includes(q) ||
@@ -771,48 +783,160 @@
             (c.description || "").toLowerCase().includes(q),
         )
       : all;
+    slashHighlightIdx = q && slashFiltered.length > 0 ? 0 : -1;
+    renderSlashItems();
+  }
 
-    slashMenu.innerHTML = "";
-    const byCat = new Map();
-    for (const c of matched) {
-      if (!byCat.has(c.category)) byCat.set(c.category, []);
-      byCat.get(c.category).push(c);
+  function renderSlashItems() {
+    if (!slashListEl) return;
+    slashListEl.innerHTML = "";
+    if (slashFiltered.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "slash-empty";
+      empty.textContent = "No matching commands";
+      slashListEl.appendChild(empty);
+      return;
     }
-    for (const [cat, list] of byCat.entries()) {
+
+    const byCat = new Map();
+    slashFiltered.forEach((c, idx) => {
+      if (!byCat.has(c.category)) byCat.set(c.category, []);
+      byCat.get(c.category).push({ cmd: c, idx });
+    });
+
+    for (const [cat, entries] of byCat.entries()) {
       const hdr = document.createElement("div");
       hdr.className = "slash-cat";
       hdr.textContent = cat;
-      slashMenu.appendChild(hdr);
-      for (const c of list) {
+      slashListEl.appendChild(hdr);
+      for (const { cmd, idx } of entries) {
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "slash-item";
-        btn.textContent = `/${c.name} — ${c.description}`;
+        btn.setAttribute("role", "option");
+        if (idx === slashHighlightIdx) btn.classList.add("slash-item-highlighted");
+
+        const nameEl = document.createElement("div");
+        nameEl.className = "slash-item-name";
+        nameEl.textContent = `/${cmd.name}`;
+        const descEl = document.createElement("div");
+        descEl.className = "slash-item-desc";
+        descEl.textContent = cmd.description || "";
+        btn.append(nameEl, descEl);
+
         btn.addEventListener("click", () => {
           promptInput.value = "";
-          slashMenu.classList.add("hidden");
-          void c.action();
+          closeSlashMenu();
+          void cmd.action();
         });
-        slashMenu.appendChild(btn);
+        slashListEl.appendChild(btn);
       }
     }
-    slashMenu.classList.toggle("hidden", matched.length === 0);
   }
 
+  function openSlashMenu(mode, query = "") {
+    if (slashMenuMode !== mode) {
+      slashMenu.innerHTML = "";
+      slashMenuMode = mode;
+      slashSearchEl = null;
+      if (mode === "button") {
+        const wrap = document.createElement("div");
+        wrap.className = "slash-search-wrap";
+        const search = document.createElement("input");
+        search.type = "text";
+        search.className = "slash-search";
+        search.placeholder = "Search commands…";
+        search.setAttribute("aria-label", "Search commands");
+        search.addEventListener("input", () => renderSlashList(search.value));
+        search.addEventListener("keydown", (e) => handleSlashKeyDown(e));
+        wrap.appendChild(search);
+        slashMenu.appendChild(wrap);
+        slashSearchEl = search;
+      }
+      slashListEl = document.createElement("div");
+      slashListEl.className = "slash-list";
+      slashMenu.appendChild(slashListEl);
+    }
+    renderSlashList(query);
+    slashMenu.classList.remove("hidden");
+    if (mode === "button" && slashSearchEl) {
+      slashSearchEl.focus();
+    }
+  }
+
+  function handleSlashKeyDown(e) {
+    if (!slashMenuMode) return false;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      closeSlashMenu();
+      return true;
+    }
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (slashFiltered.length > 0) {
+        slashHighlightIdx =
+          slashHighlightIdx === -1 ? 0 : (slashHighlightIdx + 1) % slashFiltered.length;
+        renderSlashItems();
+        slashListEl?.querySelector(".slash-item-highlighted")?.scrollIntoView({ block: "nearest" });
+      }
+      return true;
+    }
+    if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (slashFiltered.length > 0) {
+        slashHighlightIdx =
+          slashHighlightIdx === -1
+            ? slashFiltered.length - 1
+            : (slashHighlightIdx - 1 + slashFiltered.length) % slashFiltered.length;
+        renderSlashItems();
+        slashListEl?.querySelector(".slash-item-highlighted")?.scrollIntoView({ block: "nearest" });
+      }
+      return true;
+    }
+    if (e.key === "Enter") {
+      if (slashHighlightIdx >= 0 && slashHighlightIdx < slashFiltered.length) {
+        e.preventDefault();
+        const chosen = slashFiltered[slashHighlightIdx];
+        promptInput.value = "";
+        closeSlashMenu();
+        void chosen.action();
+        return true;
+      }
+      if (slashMenuMode === "inline") {
+        closeSlashMenu();
+      }
+      return slashMenuMode === "button";
+    }
+    return false;
+  }
+
+  document.addEventListener("mousedown", (e) => {
+    if (!slashMenuMode) return;
+    if (!slashMenu.contains(e.target) && e.target !== slashBtn) {
+      closeSlashMenu();
+    }
+  });
+
   slashBtn.addEventListener("click", () => {
-    if (slashMenu.classList.contains("hidden")) {
-      renderSlashMenu("");
+    if (slashMenuMode === "button") {
+      closeSlashMenu();
     } else {
-      slashMenu.classList.add("hidden");
+      openSlashMenu("button", "");
+    }
+  });
+
+  promptInput.addEventListener("keydown", (e) => {
+    if (slashMenuMode === "inline") {
+      handleSlashKeyDown(e);
     }
   });
 
   promptInput.addEventListener("input", () => {
     const val = promptInput.value;
-    if (val.startsWith("/")) {
-      renderSlashMenu(val.slice(1));
-    } else {
-      slashMenu.classList.add("hidden");
+    if (val.startsWith("/") && !/\s/.test(val.slice(1))) {
+      openSlashMenu("inline", val.slice(1));
+    } else if (slashMenuMode === "inline") {
+      closeSlashMenu();
     }
   });
 
@@ -853,13 +977,13 @@
       const match = buildSlashCommands().find((c) => c.name.toLowerCase() === cmdName);
       if (match) {
         promptInput.value = "";
-        slashMenu.classList.add("hidden");
+        closeSlashMenu();
         void match.action();
         return;
       }
     }
     promptInput.value = "";
-    slashMenu.classList.add("hidden");
+    closeSlashMenu();
     void sendPayload({ prompt });
   });
 
