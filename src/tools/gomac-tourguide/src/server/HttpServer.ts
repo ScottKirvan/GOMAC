@@ -35,6 +35,7 @@ export interface HttpServerOptions {
   mqttProvider?: MqttContextProvider;
   offlineProbe?: OfflineProbe;
   getModels?: () => Promise<ModelOption[]>;
+  getUsage?: () => Promise<string>;
   version?: string;
 }
 
@@ -51,6 +52,7 @@ export class TourGuideHttpServer {
   private readonly mqttProvider?: MqttContextProvider;
   private readonly offlineProbe: OfflineProbe;
   private readonly getModels: () => Promise<ModelOption[]>;
+  private readonly getUsage?: () => Promise<string>;
   private readonly version: string;
   private readonly sseClients = new Set<ServerResponse>();
   private readonly routes: Record<string, RouteHandler>;
@@ -70,6 +72,7 @@ export class TourGuideHttpServer {
     this.mqttProvider = opts.mqttProvider;
     this.offlineProbe = opts.offlineProbe ?? new OfflineProbe();
     this.getModels = opts.getModels ?? (async () => []);
+    this.getUsage = opts.getUsage;
     this.version = opts.version ?? "0.1.0";
 
     this.routes = {
@@ -82,6 +85,7 @@ export class TourGuideHttpServer {
         this.sendJson(res, 200, { skills: loadSkills(this.skillsDir) });
       },
       "GET /api/models": (_req, res) => this.handleModels(res),
+      "GET /api/usage": (_req, res) => this.handleUsage(res),
       "GET /api/chat": (_req, res) => {
         this.sendJson(res, 200, this.coordinator.getState());
       },
@@ -262,6 +266,21 @@ export class TourGuideHttpServer {
     } catch (e) {
       this.sendJson(res, 502, {
         error: e instanceof Error ? e.message : "Failed to list models",
+      });
+    }
+  }
+
+  private async handleUsage(res: ServerResponse): Promise<void> {
+    if (!this.getUsage) {
+      this.sendJson(res, 502, { error: "Plan usage is not configured." });
+      return;
+    }
+    try {
+      const usage = await this.getUsage();
+      this.sendJson(res, 200, { usage });
+    } catch (e) {
+      this.sendJson(res, 502, {
+        error: e instanceof Error ? e.message : "Failed to fetch plan usage",
       });
     }
   }

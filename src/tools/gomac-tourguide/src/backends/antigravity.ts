@@ -191,6 +191,65 @@ export async function listAgyModels(
   return models;
 }
 
+const USAGE_TIMEOUT_MS = 30_000;
+
+/**
+ * Plain-text report from `agy --print /usage` JSON (ported from BojuBot).
+ */
+export function formatAgyUsage(
+  json: string,
+  formatTime: (iso: string) => string = (iso) => new Date(iso).toLocaleString(),
+): string {
+  const parsed = JSON.parse(json) as Record<string, unknown>;
+  if (parsed["status"] !== "SUCCESS") {
+    throw new Error(
+      typeof parsed["error"] === "string" && parsed["error"]
+        ? parsed["error"]
+        : "The Antigravity CLI returned no usage information.",
+    );
+  }
+  const data = (parsed["command"] as Record<string, unknown> | undefined)?.["data"] as
+    | Record<string, unknown>
+    | undefined;
+  const groups = (data?.["groups"] ?? []) as Array<Record<string, unknown>>;
+  const lines: string[] = [];
+  for (const g of groups) {
+    lines.push(firstString("Models", g["name"]));
+    for (const b of (g["buckets"] ?? []) as Array<Record<string, unknown>>) {
+      const name = firstString("Limit", b["name"], b["window"]);
+      const left = /remaining/i.test(name) ? "" : " left";
+      const pct =
+        typeof b["remaining_fraction"] === "number"
+          ? `${Math.round(b["remaining_fraction"] * 100)}%${left}`
+          : "unknown";
+      const reset =
+        typeof b["reset_time"] === "string" ? `, resets ${formatTime(b["reset_time"])}` : "";
+      lines.push(`  ${name}: ${pct}${reset}`);
+    }
+  }
+  if (!lines.length) {
+    const text = typeof parsed["response"] === "string" ? parsed["response"].trim() : "";
+    if (!text) throw new Error("The Antigravity CLI returned no usage information.");
+    return text;
+  }
+  return lines.join("\n");
+}
+
+export async function fetchAgyPlanUsage(
+  binaryPath: string,
+  env: Record<string, string>,
+  cwd: string,
+): Promise<string> {
+  const out = await runCli(
+    binaryPath,
+    ["--output-format", "json", "--print", "/usage"],
+    cwd,
+    env,
+    USAGE_TIMEOUT_MS,
+  );
+  return formatAgyUsage(out);
+}
+
 const DENIED_PREFIX = "permission check failed";
 
 export function isAgyDenialNotice(text: string): boolean {
