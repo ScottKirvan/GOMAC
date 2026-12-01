@@ -1,7 +1,20 @@
 (() => {
+  const RAW_API_BASE =
+    typeof window.GOMAC_TOURGUIDE_API_BASE === "string"
+      ? window.GOMAC_TOURGUIDE_API_BASE.trim().replace(/\/+$/, "")
+      : "";
+  function apiUrl(path) {
+    return `${RAW_API_BASE}${path}`;
+  }
+  const RETRY_MS =
+    typeof window.GOMAC_TOURGUIDE_RETRY_MS === "number" && window.GOMAC_TOURGUIDE_RETRY_MS > 0
+      ? window.GOMAC_TOURGUIDE_RETRY_MS
+      : 5000;
+
   const chatStream = document.getElementById("chat-stream");
   const gpsPill = document.getElementById("gps-pill");
   const statusPill = document.getElementById("status-pill");
+  const disconnectedBanner = document.getElementById("disconnected-banner");
   const offlineBanner = document.getElementById("offline-banner");
   const authBanner = document.getElementById("auth-banner");
   const resetBtn = document.getElementById("reset-btn");
@@ -20,6 +33,7 @@
   const stopBtn = document.getElementById("stop-btn");
   const toastArea = document.getElementById("toast-area");
 
+  let isDisconnected = false;
   let isOnline = true;
   let agyAuth = "ok";
   let turnActive = false;
@@ -32,6 +46,8 @@
   let activeRawText = "";
   let activePreviewText = "";
   let sseInitialized = false;
+  let activeEventSource = null;
+  let retryTimer = null;
 
   function renderMarkdownSafe(md) {
     const rawHtml = window.marked ? window.marked.parse(md || "") : String(md || "");
@@ -62,11 +78,59 @@
     localStorage.setItem(AUDIO_KEY, String(audioToggle.checked));
   });
 
+  function scheduleReconnect() {
+    if (retryTimer) return;
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      void bootstrap();
+    }, RETRY_MS);
+  }
+
+  function enterDisconnectedState() {
+    isDisconnected = true;
+    turnActive = false;
+    sseInitialized = false;
+    if (activeEventSource) {
+      activeEventSource.close();
+      activeEventSource = null;
+    }
+
+    statusPill.textContent = "Disconnected";
+    statusPill.className = "pill pill-offline";
+    disconnectedBanner.classList.remove("hidden");
+    offlineBanner.classList.add("hidden");
+    authBanner.classList.add("hidden");
+
+    gpsPill.textContent = "GPS: --";
+    chatStream.innerHTML = "";
+    skillChips.innerHTML = "";
+    slashMenu.innerHTML = "";
+    slashMenu.classList.add("hidden");
+    skills = [];
+    modelSelect.innerHTML = '<option value="">Default</option>';
+    activeBubble = null;
+    activeBodyEl = null;
+    activeThoughtEl = null;
+    activeToolsEl = null;
+
+    promptInput.disabled = true;
+    sendBtn.disabled = true;
+    sendBtn.classList.remove("hidden");
+    stopBtn.classList.add("hidden");
+    resetBtn.disabled = true;
+    modeSelect.disabled = true;
+    modelSelect.disabled = true;
+
+    scheduleReconnect();
+  }
+
   function setStatus(status) {
+    isDisconnected = false;
     isOnline = Boolean(status.online);
     if (status.agyAuth) agyAuth = status.agyAuth;
     turnActive = Boolean(status.turnActive);
 
+    disconnectedBanner.classList.add("hidden");
     statusPill.textContent = isOnline ? "Online" : "Offline";
     statusPill.className = `pill ${isOnline ? "pill-online" : "pill-offline"}`;
     offlineBanner.classList.toggle("hidden", isOnline);
@@ -81,6 +145,10 @@
     if (status.permissionMode) modeSelect.value = status.permissionMode;
     if (status.activeModel) modelSelect.value = status.activeModel;
 
+    promptInput.disabled = false;
+    resetBtn.disabled = false;
+    modeSelect.disabled = false;
+    modelSelect.disabled = false;
     sendBtn.disabled = !isOnline || turnActive;
     sendBtn.classList.toggle("hidden", turnActive);
     stopBtn.classList.toggle("hidden", !turnActive);
@@ -199,7 +267,7 @@
       } else {
         btn.textContent = "Switch to Full access";
         btn.addEventListener("click", async () => {
-          await fetch("/api/chat/settings", {
+          await fetch(apiUrl("/api/chat/settings"), {
             method: "PATCH",
             headers: { "content-type": "application/json" },
             body: JSON.stringify({ permissionMode: "full" }),
@@ -272,7 +340,7 @@
   }
 
   async function loadChat() {
-    const res = await fetch("/api/chat");
+    const res = await fetch(apiUrl("/api/chat"));
     if (!res.ok) return;
     const data = await res.json();
     chatStream.innerHTML = "";
@@ -297,7 +365,7 @@
   }
 
   async function loadSkills() {
-    const res = await fetch("/api/skills");
+    const res = await fetch(apiUrl("/api/skills"));
     if (!res.ok) return;
     const data = await res.json();
     skills = data.skills || [];
@@ -314,7 +382,7 @@
 
   async function loadModels() {
     try {
-      const res = await fetch("/api/models");
+      const res = await fetch(apiUrl("/api/models"));
       if (!res.ok) return;
       const data = await res.json();
       modelSelect.innerHTML = '<option value="">Default</option>';
@@ -330,14 +398,18 @@
   }
 
   async function sendPayload(payload) {
-    const res = await fetch("/api/chat/message", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: "Request failed" }));
-      showToast(err.error || "Request failed");
+    try {
+      const res = await fetch(apiUrl("/api/chat/message"), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ error: "Request failed" }));
+        showToast(err.error || "Request failed");
+      }
+    } catch {
+      enterDisconnectedState();
     }
   }
 
@@ -423,38 +495,72 @@
   });
 
   stopBtn.addEventListener("click", async () => {
-    await fetch("/api/chat/abort", { method: "POST", headers: { "content-type": "application/json" } });
+    try {
+      await fetch(apiUrl("/api/chat/abort"), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+      });
+    } catch {
+      enterDisconnectedState();
+    }
   });
 
   resetBtn.addEventListener("click", async () => {
-    const res = await fetch("/api/chat/reset", { method: "POST", headers: { "content-type": "application/json" } });
-    if (res.ok) {
-      chatStream.innerHTML = "";
-      showToast("Context reset");
+    try {
+      const res = await fetch(apiUrl("/api/chat/reset"), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+      });
+      if (res.ok) {
+        chatStream.innerHTML = "";
+        showToast("Context reset");
+      }
+    } catch {
+      enterDisconnectedState();
     }
   });
 
   modeSelect.addEventListener("change", async () => {
-    await fetch("/api/chat/settings", {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ permissionMode: modeSelect.value }),
-    });
+    try {
+      await fetch(apiUrl("/api/chat/settings"), {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ permissionMode: modeSelect.value }),
+      });
+    } catch {
+      enterDisconnectedState();
+    }
   });
 
   modelSelect.addEventListener("change", async () => {
-    await fetch("/api/chat/settings", {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ model: modelSelect.value }),
-    });
+    try {
+      await fetch(apiUrl("/api/chat/settings"), {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ model: modelSelect.value }),
+      });
+    } catch {
+      enterDisconnectedState();
+    }
   });
 
   function connectSse() {
-    const es = new EventSource("/api/stream");
+    if (activeEventSource) {
+      activeEventSource.close();
+      activeEventSource = null;
+    }
+    const es = new EventSource(apiUrl("/api/stream"));
+    activeEventSource = es;
     es.addEventListener("open", () => {
-      if (sseInitialized) void loadChat();
+      if (sseInitialized) void loadChat().catch(() => enterDisconnectedState());
       sseInitialized = true;
+    });
+    es.addEventListener("error", () => {
+      void fetch(apiUrl("/api/status"))
+        .then((res) => {
+          if (!res.ok) enterDisconnectedState();
+        })
+        .catch(() => enterDisconnectedState());
     });
     es.addEventListener("status", (e) => {
       setStatus(JSON.parse(e.data));
@@ -541,5 +647,21 @@
     });
   }
 
-  void Promise.all([loadChat(), loadSkills(), loadModels()]).then(connectSse);
+  async function bootstrap() {
+    try {
+      const statusRes = await fetch(apiUrl("/api/status"));
+      if (!statusRes.ok) {
+        enterDisconnectedState();
+        return;
+      }
+      const status = await statusRes.json();
+      setStatus(status);
+      await Promise.all([loadChat(), loadSkills(), loadModels()]);
+      connectSse();
+    } catch {
+      enterDisconnectedState();
+    }
+  }
+
+  void bootstrap();
 })();

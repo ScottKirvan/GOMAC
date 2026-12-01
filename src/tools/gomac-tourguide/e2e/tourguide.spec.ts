@@ -1,7 +1,17 @@
 import { expect, test } from "@playwright/test";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  createReadStream,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { TourGuideHttpServer } from "../src/server/HttpServer.js";
 import { OfflineProbe } from "../src/server/OfflineProbe.js";
@@ -184,6 +194,102 @@ test.describe("Puka Shell Web UI", () => {
       await expect(page.locator(".msg-assistant strong", { hasText: "River" })).toBeVisible();
     } finally {
       await srv.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("works cross-origin as GitHub Pages client and shows Disconnected state when API is unreachable", async ({
+    page,
+  }) => {
+    const dir = mkdtempSync(join(tmpdir(), "gomac-e2e-pages-"));
+    mkdirSync(join(dir, "skills"), { recursive: true });
+
+    const probe = new OfflineProbe({
+      cacheMs: 60_000,
+      fetchFn: (async () => new Response(null, { status: 200 })) as typeof fetch,
+    });
+    const coord = new SessionCoordinator({
+      binaryPath: createMockAgy(dir),
+      workspaceDir: dir,
+    });
+
+    // Reserve a closed port to simulate an unreachable API first, then start API on a live port.
+    let apiBaseForConfig = "";
+    const pagesServer = createServer((req, res) => {
+      const urlPath = (req.url ?? "/").split("?")[0] ?? "/";
+      if (urlPath === "/config.js") {
+        res.writeHead(200, { "content-type": "application/javascript; charset=utf-8" });
+        res.end(`window.GOMAC_TOURGUIDE_API_BASE = ${JSON.stringify(apiBaseForConfig)};\n`);
+        return;
+      }
+      const rel = urlPath === "/" ? "/index.html" : urlPath;
+      const safe = normalize(rel).replace(/^(\.\.[/\\])+/, "");
+      const filePath = join(PUBLIC_DIR, safe);
+      if (!filePath.startsWith(PUBLIC_DIR) || !existsSync(filePath) || !statSync(filePath).isFile()) {
+        res.writeHead(404);
+        res.end("not found");
+        return;
+      }
+      const types: Record<string, string> = {
+        ".html": "text/html; charset=utf-8",
+        ".js": "application/javascript; charset=utf-8",
+        ".css": "text/css; charset=utf-8",
+      };
+      res.writeHead(200, { "content-type": types[extname(filePath)] ?? "application/octet-stream" });
+      createReadStream(filePath).pipe(res);
+    });
+
+    await new Promise<void>((resolve) => pagesServer.listen(0, "127.0.0.1", () => resolve()));
+    const pagesAddr = pagesServer.address() as { port: number };
+    const pagesOrigin = `http://127.0.0.1:${pagesAddr.port}`;
+
+    const srv = new TourGuideHttpServer({
+      host: "127.0.0.1",
+      port: 0,
+      allowedOrigin: pagesOrigin,
+      publicDir: PUBLIC_DIR,
+      skillsDir: join(dir, "skills"),
+      coordinator: coord,
+      offlineProbe: probe,
+    });
+
+    await page.route("**/*", (route) => {
+      const url = route.request().url();
+      if (url.startsWith("http://127.0.0.1:")) return route.continue();
+      return route.fulfill({ status: 200, contentType: "image/png", body: Buffer.alloc(0) });
+    });
+
+    try {
+      // 1. Unreachable API -> Disconnected state, no data, disabled composer, nothing in localStorage.
+      apiBaseForConfig = "http://127.0.0.1:1";
+      await page.goto(`${pagesOrigin}/`);
+
+      await expect(page.locator("#disconnected-banner")).toBeVisible();
+      await expect(page.locator("#disconnected-banner")).toContainText("Disconnected — connect to the tailnet");
+      await expect(page.locator("#status-pill")).toHaveText("Disconnected");
+      await expect(page.locator("#gps-pill")).toHaveText("GPS: --");
+      await expect(page.locator("#prompt-input")).toBeDisabled();
+      await expect(page.locator("#send-btn")).toBeDisabled();
+      await expect(page.locator("#chat-stream .msg")).toHaveCount(0);
+
+      const storageKeys = await page.evaluate(() => Object.keys(localStorage));
+      expect(storageKeys.filter((k) => k !== "gomac_audio_enabled")).toEqual([]);
+
+      // 2. Live API on a different origin -> full cross-origin chat flow works.
+      const bound = await srv.start();
+      apiBaseForConfig = `http://${bound.host}:${bound.port}`;
+      await page.goto(`${pagesOrigin}/`);
+
+      await expect(page.locator("#disconnected-banner")).toBeHidden();
+      await expect(page.locator("#status-pill")).toHaveText("Online");
+      await expect(page.locator("#prompt-input")).toBeEnabled();
+
+      await page.fill("#prompt-input", "Hello cross-origin");
+      await page.click("#send-btn");
+      await expect(page.locator(".msg-assistant strong", { hasText: "River" })).toBeVisible();
+    } finally {
+      await srv.close();
+      await new Promise<void>((resolve) => pagesServer.close(() => resolve()));
       rmSync(dir, { recursive: true, force: true });
     }
   });

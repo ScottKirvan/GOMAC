@@ -3,9 +3,14 @@ name: Deploy Docs to GitHub Pages
 on:
   push:
     branches: [main]
-    # docs/public/dashboard is a symlink into the dashboard package; git only
-    # sees the symlink itself, so edits to its target must be listed here too.
-    paths: ['docs/**', 'src/tools/gomtuu-dashboard/public/**']
+    # docs/public/dashboard and docs/public/tourguide are symlinks into the
+    # respective packages; git only sees the symlinks themselves, so edits to
+    # their targets (and tourguide vendor deps) must be listed here too.
+    paths:
+      - 'docs/**'
+      - 'src/tools/gomtuu-dashboard/public/**'
+      - 'src/tools/gomac-tourguide/public/**'
+      - 'src/tools/gomac-tourguide/package-lock.json'
   workflow_dispatch:
 
 permissions:
@@ -16,3 +21,5 @@ permissions:
 jobs:
   deploy:
     uses: ScottKirvan/.github/.github/workflows/reusable-docs-deploy.yml@main
+    with:
+      build_command: npm --prefix ../src/tools/gomac-tourguide ci --ignore-scripts && npm --prefix ../src/tools/gomac-tourguide run build:vendor && npm run docs:build

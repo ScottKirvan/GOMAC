@@ -56,7 +56,7 @@ async function main(): Promise<void> {
   const httpServer = new TourGuideHttpServer({
     host,
     port,
-    allowedOrigin: process.env["TOURGUIDE_ORIGIN"],
+    allowedOrigin: process.env["TOURGUIDE_ORIGIN"] ?? "https://www.scottkirvan.com",
     publicDir: join(PACKAGE_ROOT, "public"),
     skillsDir: join(workspaceDir, "skills"),
     coordinator,

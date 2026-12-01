@@ -4,8 +4,8 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Puka Shell — GOMAC Tour Guide</title>
-  <link rel="stylesheet" href="/vendor/leaflet.css" />
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="./vendor/leaflet.css" />
+  <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <div class="app">
@@ -20,6 +20,9 @@
       </div>
     </header>
 
+    <div id="disconnected-banner" class="offline-banner hidden" role="status">
+      Disconnected — connect to the tailnet
+    </div>
     <div id="offline-banner" class="offline-banner hidden" role="status">
       Offline — cloud AI is unreachable. Past chat, skills, and live GPS remain available.
     </div>
@@ -79,9 +82,10 @@
     </footer>
   </div>
 
-  <script src="/vendor/marked.umd.js"></script>
-  <script src="/vendor/purify.min.js"></script>
-  <script src="/vendor/leaflet.js"></script>
-  <script src="/app.js"></script>
+  <script src="./vendor/marked.umd.js"></script>
+  <script src="./vendor/purify.min.js"></script>
+  <script src="./vendor/leaflet.js"></script>
+  <script src="./config.js"></script>
+  <script src="./app.js"></script>
 </body>
 </html>

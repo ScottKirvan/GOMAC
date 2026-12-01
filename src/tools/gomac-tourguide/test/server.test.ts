@@ -425,4 +425,116 @@ setInterval(() => {}, 1000);
     }
     expect(coord.isTurnActive()).toBe(false);
   }, 15_000);
+
+  it("supports CORS and OPTIONS preflight for TOURGUIDE_ORIGIN (including /api/stream) while rejecting untrusted origins", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "gomac-http-cors-"));
+    tempDirs.push(dir);
+    mkdirSync(join(dir, "public"), { recursive: true });
+    mkdirSync(join(dir, "skills"), { recursive: true });
+    writeFileSync(join(dir, "public", "index.html"), "<h1>ok</h1>", "utf8");
+    writeFileSync(
+      join(dir, "public", "config.js"),
+      'window.GOMAC_TOURGUIDE_API_BASE = "https://theflea.tail6388a4.ts.net:8092";\n',
+      "utf8",
+    );
+
+    const coord = new SessionCoordinator({
+      binaryPath: createMockAgy(dir),
+      workspaceDir: dir,
+    });
+    const srv = new TourGuideHttpServer({
+      host: "127.0.0.1",
+      port: 0,
+      publicDir: join(dir, "public"),
+      skillsDir: join(dir, "skills"),
+      coordinator: coord,
+      offlineProbe: new OfflineProbe({
+        cacheMs: 60_000,
+        fetchFn: (async () => new Response(null, { status: 200 })) as typeof fetch,
+      }),
+    });
+
+    const bound = await srv.start();
+    const base = `http://${bound.host}:${bound.port}`;
+    const trusted = "https://www.scottkirvan.com";
+
+    try {
+      // Backend-served /config.js must force same-origin (blank base).
+      const cfgRes = await fetch(`${base}/config.js`);
+      expect(cfgRes.status).toBe(200);
+      expect(await cfgRes.text()).toContain('GOMAC_TOURGUIDE_API_BASE = ""');
+
+      // GET /api/status from trusted origin gets exact ACAO + Vary: Origin.
+      const statusRes = await fetch(`${base}/api/status`, {
+        headers: { origin: trusted },
+      });
+      expect(statusRes.status).toBe(200);
+      expect(statusRes.headers.get("access-control-allow-origin")).toBe(trusted);
+      expect(statusRes.headers.get("vary")).toBe("Origin");
+
+      // GET /api/status from untrusted origin gets no ACAO.
+      const untrustedStatus = await fetch(`${base}/api/status`, {
+        headers: { origin: "https://evil.example" },
+      });
+      expect(untrustedStatus.headers.get("access-control-allow-origin")).toBeNull();
+
+      // GET /api/stream from trusted origin gets exact ACAO + Vary: Origin.
+      const ac = new AbortController();
+      const streamRes = await fetch(`${base}/api/stream`, {
+        headers: { origin: trusted },
+        signal: ac.signal,
+      });
+      expect(streamRes.status).toBe(200);
+      expect(streamRes.headers.get("access-control-allow-origin")).toBe(trusted);
+      expect(streamRes.headers.get("vary")).toBe("Origin");
+      ac.abort();
+
+      // OPTIONS preflight from trusted origin succeeds; untrusted fails 403.
+      const preflightOk = await fetch(`${base}/api/chat/settings`, {
+        method: "OPTIONS",
+        headers: {
+          origin: trusted,
+          "access-control-request-method": "PATCH",
+          "access-control-request-headers": "content-type",
+        },
+      });
+      expect(preflightOk.status).toBe(204);
+      expect(preflightOk.headers.get("access-control-allow-origin")).toBe(trusted);
+      expect(preflightOk.headers.get("access-control-allow-methods")).toContain("PATCH");
+      expect(preflightOk.headers.get("access-control-allow-headers")).toContain("content-type");
+      expect(preflightOk.headers.get("vary")).toBe("Origin");
+
+      const preflightBad = await fetch(`${base}/api/chat/settings`, {
+        method: "OPTIONS",
+        headers: { origin: "https://evil.example" },
+      });
+      expect(preflightBad.status).toBe(403);
+
+      // Cross-site PATCH from trusted origin succeeds (including full mode), untrusted fails 403.
+      const patchOk = await fetch(`${base}/api/chat/settings`, {
+        method: "PATCH",
+        headers: {
+          origin: trusted,
+          "sec-fetch-site": "cross-site",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ permissionMode: "full" }),
+      });
+      expect(patchOk.status).toBe(200);
+      expect(patchOk.headers.get("access-control-allow-origin")).toBe(trusted);
+
+      const patchBad = await fetch(`${base}/api/chat/settings`, {
+        method: "PATCH",
+        headers: {
+          origin: "https://evil.example",
+          "sec-fetch-site": "cross-site",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ permissionMode: "readonly" }),
+      });
+      expect(patchBad.status).toBe(403);
+    } finally {
+      await srv.close();
+    }
+  });
 });
