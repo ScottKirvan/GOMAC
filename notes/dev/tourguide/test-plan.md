@@ -34,6 +34,7 @@ Tests use Vitest + TypeScript (unit & integration) and Playwright (browser E2E),
 - **HTTP / SSE Server (`server.test.ts`):**
   - Assert server binds **only** to `127.0.0.1:8092`.
   - Verify `/api/status`, `/api/chat`, `/api/skills`, `/api/stream`, `503` fast-fail when offline, and server-side permission enforcement (`full` only via explicit `PATCH /api/chat/settings`, never via `request-permission`).
+  - Cross-origin: requests from `TOURGUIDE_ORIGIN` get `Access-Control-Allow-Origin` with that exact origin and `Vary: Origin` (including on `/api/stream`); `OPTIONS` preflights return the allowed methods and headers; cross-site `POST`/`PATCH` from the trusted origin succeed; cross-site requests from any other origin are rejected.
 
 ---
 
@@ -42,6 +43,7 @@ Tests use Vitest + TypeScript (unit & integration) and Playwright (browser E2E),
 Matching `GOMAC`'s dashboard Playwright conventions (blocking service workers, mocking all external hosts such as OSM tile servers and Overpass):
 - **Markdown & Card Sanitization:** Inject `<script>`, `onerror=`, and `javascript:` URLs in assistant Markdown and `@@GOMAC` cards; assert `DOMPurify` and card escaping strip them.
 - **SSE Reconnect & Continuous Chat:** Simulate SSE drop/reconnect mid-turn and verify `GET /api/chat` reconciles the full reply.
+- **Pages Client Model:** Serve the client from a different origin than the API (as GitHub Pages does) and verify the full chat flow works through the configured API base. With the API unreachable, verify the **Disconnected** state: no transcript, skills, GPS, or status rendered, composer disabled, and nothing from the conversation in `localStorage`.
 - **Offline & Mobile Viewport:** Verify offline banner + disabled send state when offline, and phone-viewport layout (≥44px tap targets, no horizontal overflow).
 
 ---
@@ -51,4 +53,5 @@ Matching `GOMAC`'s dashboard Playwright conventions (blocking service workers, m
 1. Build and run unit, integration, and E2E tests (`npm ci && npm run build && npm test`).
 2. Verify `gomac-tourguide.service` runs as user `gomac-tourguide` with `ProtectSystem=strict`, `ProtectHome=yes`, and `ReadWritePaths=/var/lib/gomac-tourguide`.
 3. Verify `ss -tlnp` shows `127.0.0.1:8092`, `tailscale serve status` exposes it on the tailnet, and **`tailscale funnel status` confirms Funnel does NOT cover port `8092`**.
-4. Verify live `gps/phone/*` MQTT context, `"What river is this?"` `map-lookup` inject round-trip, Leaflet map pin rendering, and offline banner behavior.
+4. Open `https://www.scottkirvan.com/GOMAC/tourguide/` on a tailnet device and verify it connects to the TheFlea API (granting Chrome's local-network permission once); open it with Tailscale off and verify **Disconnected** with no data.
+5. Verify live `gps/phone/*` MQTT context, `"What river is this?"` `map-lookup` inject round-trip, Leaflet map pin rendering, and offline banner behavior.

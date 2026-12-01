@@ -35,6 +35,7 @@ Puka Shell Tour Guide (`gomac-tourguide`) is **Hub Phase A** of the GOMAC Hub. E
 - **PR 4.1 — HTTP + SSE backend (`HttpServer`):** Implement `127.0.0.1:8092` server (`/api/status`, `/api/chat`, `/api/chat/message`, `/api/chat/abort`, `/api/chat/reset`, `/api/chat/settings`, `/api/skills`, `/api/models`, `/api/stream`) and offline probe + `503` guard, with loopback-binding & permission tests.
 - **PR 4.2 — Phone-first chat frontend & `@@GOMAC` rendering:** Build `public/` UI (after navigator mockup approval) with locally bundled `marked` + `DOMPurify`, `leaflet` map pins, place cards, `/` slash menu, mode/model selectors, offline banner, and Playwright E2E tests.
 - **PR 4.3 — Deploy docs & TheFlea handoff:** Document `gomac-tourguide.service` (`systemd` sandbox), `tailscale serve` (port `8092`, no Funnel), Mosquitto ACL, and `agy` auth setup for the TheFlea session to execute, then run live verification.
+- **PR 4.4 — GitHub Pages client (same model as the dashboard):** Add `public/config.js` (`GOMAC_TOURGUIDE_API_BASE`), route all API calls through it, add the **Disconnected** state, CORS + preflight for the trusted origin, a `docs/public/tourguide` symlink, and docs-workflow publishing including the bundled libraries, so the client runs from `https://www.scottkirvan.com/GOMAC/tourguide/`. Added 2026-12-01: this requirement came out of the spec interview but was missed in the first version of the spec.
 
 ---
 
