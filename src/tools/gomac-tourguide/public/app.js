@@ -63,6 +63,7 @@
   let sseInitialized = false;
   let activeEventSource = null;
   let retryTimer = null;
+  let reconnectInFlight = false;
 
   function renderMarkdownSafe(md) {
     const rawHtml = window.marked ? window.marked.parse(md || "") : String(md || "");
@@ -93,12 +94,48 @@
     localStorage.setItem(AUDIO_KEY, String(audioToggle.checked));
   });
 
-  function scheduleReconnect() {
-    if (retryTimer) return;
-    retryTimer = setTimeout(() => {
+  async function fetchStatus(timeoutMs) {
+    const controller = new AbortController();
+    const timer =
+      timeoutMs === undefined ? undefined : setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(apiUrl("/api/status"), {
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      return res.ok ? await res.json() : null;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function retryInBackground() {
+    if (!isDisconnected || reconnectInFlight) return;
+    if (retryTimer) {
+      clearTimeout(retryTimer);
       retryTimer = null;
-      void bootstrap();
-    }, RETRY_MS);
+    }
+    reconnectInFlight = true;
+    // No timeout here: Chrome may hold the request on a local-network permission prompt.
+    const status = await fetchStatus();
+    reconnectInFlight = false;
+    if (!isDisconnected) return;
+    if (!status) {
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        void retryInBackground();
+      }, RETRY_MS);
+      return;
+    }
+    setStatus(status);
+    try {
+      await Promise.all([loadChat(), loadSkills(), loadModels()]);
+      connectSse();
+    } catch {
+      enterDisconnectedState();
+    }
   }
 
   function enterDisconnectedState() {
@@ -136,7 +173,9 @@
     modeSelect.disabled = true;
     modelSelect.disabled = true;
 
-    scheduleReconnect();
+    if (!retryTimer) {
+      void retryInBackground();
+    }
   }
 
   function setStatus(status) {
@@ -663,14 +702,13 @@
   }
 
   async function bootstrap() {
+    const status = await fetchStatus(PROBE_TIMEOUT_MS);
+    if (!status) {
+      enterDisconnectedState();
+      return;
+    }
+    setStatus(status);
     try {
-      const statusRes = await fetchWithTimeout(apiUrl("/api/status"));
-      if (!statusRes.ok) {
-        enterDisconnectedState();
-        return;
-      }
-      const status = await statusRes.json();
-      setStatus(status);
       await Promise.all([loadChat(), loadSkills(), loadModels()]);
       connectSse();
     } catch {
