@@ -94,6 +94,20 @@
     localStorage.setItem(AUDIO_KEY, String(audioToggle.checked));
   });
 
+  function syncViewportHeight() {
+    if (!window.visualViewport) return;
+    document.documentElement.style.setProperty("--vvh", `${window.visualViewport.height}px`);
+  }
+  if (window.visualViewport) {
+    syncViewportHeight();
+    window.visualViewport.addEventListener("resize", syncViewportHeight);
+    window.visualViewport.addEventListener("scroll", syncViewportHeight);
+  }
+  promptInput.addEventListener("focus", () => {
+    syncViewportHeight();
+    setTimeout(() => promptInput.scrollIntoView({ block: "nearest" }), 150);
+  });
+
   async function fetchStatus(timeoutMs) {
     const controller = new AbortController();
     const timer =
