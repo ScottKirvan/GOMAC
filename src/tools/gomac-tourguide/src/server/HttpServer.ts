@@ -62,7 +62,8 @@ export class TourGuideHttpServer {
   constructor(opts: HttpServerOptions) {
     this.port = opts.port ?? 8092;
     this.host = opts.host ?? "127.0.0.1";
-    this.allowedOrigin = opts.allowedOrigin;
+    this.allowedOrigin =
+      opts.allowedOrigin === "" ? undefined : (opts.allowedOrigin ?? "https://www.scottkirvan.com");
     this.publicDir = opts.publicDir;
     this.skillsDir = opts.skillsDir;
     this.coordinator = opts.coordinator;
@@ -146,6 +147,29 @@ export class TourGuideHttpServer {
     try {
       const method = req.method ?? "GET";
       const path = (req.url ?? "/").split("?")[0] ?? "/";
+      const origin = typeof req.headers["origin"] === "string" ? req.headers["origin"] : "";
+      const isTrustedOrigin = Boolean(this.allowedOrigin && origin === this.allowedOrigin);
+
+      if (path.startsWith("/api/")) {
+        if (isTrustedOrigin && this.allowedOrigin) {
+          res.setHeader("Access-Control-Allow-Origin", this.allowedOrigin);
+          res.setHeader("Vary", "Origin");
+        }
+        if (method === "OPTIONS") {
+          if (!isTrustedOrigin || !this.allowedOrigin) {
+            this.sendJson(res, 403, { error: "Cross-site requests are forbidden." });
+            return;
+          }
+          res.writeHead(204, {
+            "access-control-allow-origin": this.allowedOrigin,
+            "access-control-allow-methods": "GET, POST, PATCH",
+            "access-control-allow-headers": "content-type",
+            vary: "Origin",
+          });
+          res.end();
+          return;
+        }
+      }
 
       if (method === "POST" || method === "PATCH") {
         const csrfErr = this.checkMutationHeaders(req);
@@ -181,25 +205,26 @@ export class TourGuideHttpServer {
   private checkMutationHeaders(
     req: IncomingMessage,
   ): { status: number; message: string } | null {
+    const origin = typeof req.headers["origin"] === "string" ? req.headers["origin"] : "";
     const secFetchSite = req.headers["sec-fetch-site"];
+    const isTrustedCrossOrigin = Boolean(this.allowedOrigin && origin === this.allowedOrigin);
+
     if (
       typeof secFetchSite === "string" &&
       secFetchSite !== "same-origin" &&
-      secFetchSite !== "none"
+      secFetchSite !== "none" &&
+      !isTrustedCrossOrigin
     ) {
       return { status: 403, message: "Cross-site requests are forbidden." };
     }
 
-    const origin = req.headers["origin"];
-    if (typeof origin === "string" && origin.length > 0) {
-      if (this.allowedOrigin) {
-        if (origin !== this.allowedOrigin) {
-          return { status: 403, message: "Origin mismatch." };
-        }
-      } else if (secFetchSite !== "same-origin" && secFetchSite !== "none") {
-        // Behind tailscale serve, Host may be 127.0.0.1:8092 while Origin is https://<node>.ts.net;
-        // rely on Sec-Fetch-Site when TOURGUIDE_ORIGIN is unset.
-        return { status: 403, message: "Cross-site requests are forbidden." };
+    if (origin.length > 0 && !isTrustedCrossOrigin) {
+      const host = req.headers["host"];
+      const sameHostOrigin =
+        typeof host === "string" &&
+        (origin === `http://${host}` || origin === `https://${host}`);
+      if (!sameHostOrigin && secFetchSite !== "same-origin" && secFetchSite !== "none") {
+        return { status: 403, message: "Origin mismatch." };
       }
     }
 
@@ -410,6 +435,14 @@ export class TourGuideHttpServer {
   }
 
   private serveStatic(urlPath: string, res: ServerResponse): void {
+    if (urlPath === "/config.js") {
+      res.writeHead(200, {
+        "content-type": "application/javascript; charset=utf-8",
+        "cache-control": "no-store",
+      });
+      res.end('window.GOMAC_TOURGUIDE_API_BASE = "";\n');
+      return;
+    }
     const safePath = normalize(urlPath === "/" ? "/index.html" : urlPath).replace(
       /^(\.\.[/\\])+/,
       "",
