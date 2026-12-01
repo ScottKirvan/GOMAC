@@ -256,13 +256,25 @@ describe("recorded agy 1.5.18 fixtures", () => {
                   },
                 ],
               },
+              {
+                name: "Claude and GPT models",
+                buckets: [
+                  {
+                    name: "5h Remaining",
+                    remaining_fraction: 1,
+                    reset_time: "1970-01-01T00:00:00Z",
+                  },
+                ],
+              },
             ],
           },
         },
       }),
       (iso) => iso,
     );
-    expect(out).toBe("Gemini 3\n  5h Remaining: 85%, resets 2026-12-01T18:00:00Z");
+    expect(out).toBe(
+      "Gemini 3\n  5h Remaining: 85%, resets 2026-12-01T18:00:00Z\nClaude and GPT models\n  5h Remaining: 100%",
+    );
 
     expect(() =>
       formatAgyUsage(JSON.stringify({ status: "ERROR", error: "Not logged in" })),

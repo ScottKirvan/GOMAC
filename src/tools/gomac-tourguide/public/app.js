@@ -358,6 +358,7 @@
   function appendUserBubble(text) {
     const el = document.createElement("div");
     el.className = "msg msg-user";
+    el.dataset.markdown = text;
     el.textContent = text;
     chatStream.appendChild(el);
     chatStream.scrollTop = chatStream.scrollHeight;
@@ -396,6 +397,7 @@
       appendStepDetails(el, `Tools (${turn.toolCalls.length})`, turn.toolCalls.map((t) => t.tool).join(", "), body);
     }
     body.innerHTML = renderMarkdownSafe(turn.content);
+    el.dataset.markdown = turn.content || "";
     if (turn.usage) {
       const u = turn.usage;
       const metaEl = document.createElement("div");
@@ -505,13 +507,59 @@
     void sendPayload({ skillName: skill.name, params: {} });
   }
 
+  function formatUsageTimestampsLocal(text) {
+    return String(text).replace(
+      /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/g,
+      (iso) => {
+        const d = new Date(iso);
+        return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
+      },
+    );
+  }
+
+  function copyLastResponse() {
+    const msgs = chatStream.querySelectorAll(".msg-assistant:not(.usage-card)");
+    if (msgs.length === 0) {
+      showToast("No assistant responses found");
+      return;
+    }
+    const last = msgs[msgs.length - 1];
+    const content = last.dataset.markdown ?? last.textContent ?? "";
+    navigator.clipboard
+      .writeText(content)
+      .then(() => showToast("Last response copied to clipboard"))
+      .catch(() => showToast("Failed to copy to clipboard"));
+  }
+
+  function copyConversation() {
+    const msgs = chatStream.querySelectorAll(".msg:not(.usage-card)");
+    if (msgs.length === 0) {
+      showToast("No conversation to export");
+      return;
+    }
+    let markdown = "# Puka Shell Conversation\n\n";
+    msgs.forEach((msgEl) => {
+      const role = msgEl.classList.contains("msg-user")
+        ? "User"
+        : msgEl.classList.contains("msg-assistant")
+          ? "Puka Shell"
+          : "System";
+      const content = msgEl.dataset.markdown ?? msgEl.textContent ?? "";
+      markdown += `## ${role}\n\n${content}\n\n`;
+    });
+    navigator.clipboard
+      .writeText(markdown)
+      .then(() => showToast("Conversation exported to clipboard"))
+      .catch(() => showToast("Failed to copy to clipboard"));
+  }
+
   function buildSlashCommands() {
     const cmds = [
       ...(turnActive
         ? [
             {
               category: "Session",
-              name: "stop-reply",
+              name: "Stop reply",
               description: "Stop the reply that is running",
               action: () => {
                 stopBtn.click();
@@ -521,7 +569,7 @@
         : []),
       {
         category: "Session",
-        name: "switch-model",
+        name: "Switch model",
         description: "Choose the model",
         action: () => {
           modelSelect.focus();
@@ -530,7 +578,7 @@
       },
       {
         category: "Session",
-        name: "switch-mode",
+        name: "Switch mode",
         description: "Choose permission mode",
         action: () => {
           modeSelect.focus();
@@ -539,7 +587,7 @@
       },
       {
         category: "Session",
-        name: "switch-effort",
+        name: "Switch effort",
         description: "Stub: choose thinking effort per turn",
         action: () => {
           showToast("Effort selection is not configured separately — choose a model variant in Model.");
@@ -547,8 +595,8 @@
       },
       {
         category: "Session",
-        name: "usage",
-        description: "Show Antigravity plan limits and session token usage",
+        name: "Usage",
+        description: "Show how much of your plan limits you have used",
         action: async () => {
           const card = document.createElement("div");
           card.className = "msg msg-system usage-card";
@@ -561,7 +609,7 @@
             const res = await fetch(apiUrl("/api/usage"));
             const data = await res.json().catch(() => ({}));
             if (res.ok && data.usage) {
-              card.textContent = `${data.usage}\n\n${sessionLine}`;
+              card.textContent = `${formatUsageTimestampsLocal(data.usage)}\n\n${sessionLine}`;
             } else {
               card.textContent = `Couldn't get plan usage: ${data.error || "unknown error"}\n\n${sessionLine}`;
             }
@@ -573,24 +621,36 @@
       },
       {
         category: "Session",
-        name: "new-session",
-        description: "Archive transcript and start a fresh conversation",
+        name: "New session",
+        description: "Start a fresh conversation",
         action: () => {
           resetBtn.click();
         },
       },
       {
         category: "Session",
-        name: "show-sessions",
-        description: "Stub: browse past sessions",
+        name: "Copy last response",
+        description: "Copy the last assistant reply as Markdown",
+        action: () => copyLastResponse(),
+      },
+      {
+        category: "Session",
+        name: "Copy conversation",
+        description: "Copy the conversation to clipboard as Markdown",
+        action: () => copyConversation(),
+      },
+      {
+        category: "Session",
+        name: "Show sessions",
+        description: "Stub: browse and resume past sessions",
         action: () => {
           showToast("Multi-session browsing is not supported (single continuous presence).");
         },
       },
       {
         category: "Session",
-        name: "export-session",
-        description: "Download current transcript as Markdown",
+        name: "Export session",
+        description: "Download this session as Markdown",
         action: async () => {
           try {
             const res = await fetch(apiUrl("/api/chat"));
@@ -631,7 +691,7 @@
       },
       {
         category: "Context",
-        name: "attach-file",
+        name: "Attach file",
         description: "Stub: attach a file or image to the prompt",
         action: () => {
           showToast("File attachment is not supported yet.");
@@ -639,8 +699,8 @@
       },
       {
         category: "Context",
-        name: "attach-url",
-        description: "Append an HTTPS URL to the prompt",
+        name: "Attach URL",
+        description: "Add a URL to the prompt",
         action: () => {
           pendingSkill = {
             name: "__attach_url__",
@@ -663,15 +723,15 @@
       },
       {
         category: "Context",
-        name: "open-context-file",
-        description: "Stub: edit persistent vault context",
+        name: "Open context file",
+        description: "Stub: edit your persistent vault context",
         action: () => {
           showToast("Workspace context is managed via INSTRUCTIONS.md on TheFlea.");
         },
       },
       {
         category: "Context",
-        name: "refresh-context",
+        name: "Refresh context",
         description: "Stub: re-inject context into the session",
         action: () => {
           showToast("Live GPS and time context are already injected on every turn.");
@@ -679,7 +739,20 @@
       },
       {
         category: "Context",
-        name: "open-settings",
+        name: "Reload skills",
+        description: "Reload skills from workspace",
+        action: async () => {
+          try {
+            await loadSkills();
+            showToast(`Skills reloaded (${skills.length})`);
+          } catch {
+            enterDisconnectedState();
+          }
+        },
+      },
+      {
+        category: "Context",
+        name: "Open settings",
         description: "Stub: open settings",
         action: () => {
           modeSelect.focus();
@@ -687,9 +760,29 @@
         },
       },
       {
+        category: "Help",
+        name: "Report a problem",
+        description: "Stub: report a bug or request a feature",
+        action: () => {
+          showToast("Report issues at github.com/ScottKirvan/GOMAC/issues", 6000);
+        },
+      },
+      {
+        category: "Help",
+        name: "Help",
+        description: "Docs, report a problem, version info",
+        action: () => {
+          const target = RAW_API_BASE || "same-origin";
+          showToast(
+            `Puka Shell v${appVersion} (${target}) — ${skills.length} skills loaded`,
+            6000,
+          );
+        },
+      },
+      {
         category: "Security",
-        name: "audit-instructions",
-        description: "Start a fresh session and audit INSTRUCTIONS.md for suspicious content",
+        name: "Audit instructions file",
+        description: "Ask the agent to review INSTRUCTIONS.md for suspicious content",
         action: async () => {
           if (turnActive) {
             showToast("Wait for the current reply to finish");
@@ -722,32 +815,13 @@
           });
         },
       },
-      {
-        category: "Help",
-        name: "report-problem",
-        description: "Stub: report a bug or request a feature",
-        action: () => {
-          showToast("Report issues at github.com/ScottKirvan/GOMAC/issues", 6000);
-        },
-      },
-      {
-        category: "Help",
-        name: "help",
-        description: "Version, API base, and command summary",
-        action: () => {
-          const target = RAW_API_BASE || "same-origin";
-          showToast(
-            `Puka Shell v${appVersion} (${target}) — ${skills.length} skills loaded`,
-            6000,
-          );
-        },
-      },
     ];
 
     for (const s of skills) {
       cmds.push({
         category: s.category || "Exploration",
         name: s.name,
+        isSkill: true,
         description: s.description || s.category || "Skill",
         action: () => triggerSkill(s),
       });
@@ -818,7 +892,7 @@
 
         const nameEl = document.createElement("div");
         nameEl.className = "slash-item-name";
-        nameEl.textContent = `/${cmd.name}`;
+        nameEl.textContent = cmd.isSkill ? `/${cmd.name}` : cmd.name;
         const descEl = document.createElement("div");
         descEl.className = "slash-item-desc";
         descEl.textContent = cmd.description || "";
@@ -974,7 +1048,11 @@
     if (!prompt) return;
     if (prompt.startsWith("/")) {
       const cmdName = prompt.slice(1).split(/\s+/)[0].toLowerCase();
-      const match = buildSlashCommands().find((c) => c.name.toLowerCase() === cmdName);
+      const match = buildSlashCommands().find(
+        (c) =>
+          c.name.toLowerCase() === cmdName ||
+          c.name.toLowerCase().replace(/\s+/g, "-") === cmdName,
+      );
       if (match) {
         promptInput.value = "";
         closeSlashMenu();
@@ -1107,6 +1185,7 @@
       const d = JSON.parse(e.data);
       activePreviewText = "";
       activeRawText += (activeRawText ? "\n\n" : "") + (d.text || "");
+      if (activeBubble) activeBubble.dataset.markdown = activeRawText;
       activeBodyEl.innerHTML = renderMarkdownSafe(activeRawText);
       chatStream.scrollTop = chatStream.scrollHeight;
     });

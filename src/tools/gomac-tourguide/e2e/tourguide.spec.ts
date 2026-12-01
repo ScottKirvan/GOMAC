@@ -196,7 +196,7 @@ test.describe("Puka Shell Web UI", () => {
       publicDir: PUBLIC_DIR,
       skillsDir: join(dir, "skills"),
       coordinator: coord,
-      getUsage: async () => "Gemini 3\n  5h Remaining: 88%",
+      getUsage: async () => "Gemini 3\n  5h Remaining: 88%, resets 2026-12-01T18:00:00Z",
       offlineProbe: new OfflineProbe({
         cacheMs: 60_000,
         fetchFn: (async () => new Response(null, { status: 200 })) as typeof fetch,
@@ -512,7 +512,7 @@ test.describe("Puka Shell Web UI", () => {
       publicDir: PUBLIC_DIR,
       skillsDir: join(dir, "skills"),
       coordinator: coord,
-      getUsage: async () => "Gemini 3\n  5h Remaining: 88%",
+      getUsage: async () => "Gemini 3\n  5h Remaining: 88%, resets 2026-12-01T18:00:00Z",
       offlineProbe: new OfflineProbe({
         cacheMs: 60_000,
         fetchFn: (async () => new Response(null, { status: 200 })) as typeof fetch,
@@ -530,20 +530,23 @@ test.describe("Puka Shell Web UI", () => {
       await page.goto(baseUrl);
       await expect(page.locator("#status-pill")).toHaveText("Online");
 
-      // Typing / opens menu with built-in commands, stubs, and skills.
+      // Typing / opens menu with BojuBot display names, stubs, and skills.
       await page.fill("#prompt-input", "/");
       await expect(page.locator("#slash-menu")).toBeVisible();
-      await expect(page.locator("#slash-menu")).toContainText("/help");
-      await expect(page.locator("#slash-menu")).toContainText("/usage");
-      await expect(page.locator("#slash-menu")).toContainText("/new-session");
-      await expect(page.locator("#slash-menu")).toContainText("/show-sessions");
-      await expect(page.locator("#slash-menu")).toContainText("/audit-instructions");
+      await expect(page.locator("#slash-menu")).toContainText("Help");
+      await expect(page.locator("#slash-menu")).toContainText("Usage");
+      await expect(page.locator("#slash-menu")).toContainText("New session");
+      await expect(page.locator("#slash-menu")).toContainText("Copy last response");
+      await expect(page.locator("#slash-menu")).toContainText("Copy conversation");
+      await expect(page.locator("#slash-menu")).toContainText("Reload skills");
+      await expect(page.locator("#slash-menu")).toContainText("Show sessions");
+      await expect(page.locator("#slash-menu")).toContainText("Audit instructions file");
       await expect(page.locator("#slash-menu")).toContainText("/around-me");
 
-      // Filtering and running /help shows help toast without starting an agy turn.
+      // Filtering and running Help shows help toast without starting an agy turn.
       await page.fill("#prompt-input", "/help");
-      await expect(page.locator("#slash-menu .slash-item-name", { hasText: "/help" })).toBeVisible();
-      await page.click('#slash-menu .slash-item:has-text("/help")');
+      await expect(page.locator("#slash-menu .slash-item-name", { hasText: /^Help$/ })).toBeVisible();
+      await page.click('#slash-menu .slash-item:has(.slash-item-name:text-is("Help"))');
       await expect(page.locator("#toast-area")).toContainText("Puka Shell");
 
       // Button mode opens dedicated search box, shows empty state, and supports keyboard selection.
@@ -552,16 +555,43 @@ test.describe("Puka Shell Web UI", () => {
       await page.fill("#slash-menu .slash-search", "zzzz-nonexistent");
       await expect(page.locator("#slash-menu .slash-empty")).toHaveText("No matching commands");
 
-      await page.fill("#slash-menu .slash-search", "show-sessions");
+      await page.fill("#slash-menu .slash-search", "Show sessions");
       await page.press("#slash-menu .slash-search", "Enter");
       await expect(page.locator("#toast-area")).toContainText("not supported");
 
-      // Running /usage fetches /api/usage and renders the BojuBot-style usage card in #chat-stream.
+      // Reload skills re-fetches /api/skills.
       await page.click("#slash-btn");
-      await page.click('#slash-menu .slash-item:has-text("/usage")');
-      await expect(page.locator("#chat-stream .msg-system.usage-card")).toContainText(
-        "5h Remaining: 88%",
-      );
+      await page.fill("#slash-menu .slash-search", "Reload skills");
+      await page.press("#slash-menu .slash-search", "Enter");
+      await expect(page.locator("#toast-area")).toContainText("Skills reloaded (1)");
+
+      // Running Usage fetches /api/usage, formats ISO timestamp locally, and renders usage-card.
+      await page.click("#slash-btn");
+      await page.click('#slash-menu .slash-item:has(.slash-item-name:text-is("Usage"))');
+      const usageCard = page.locator("#chat-stream .msg-system.usage-card");
+      await expect(usageCard).toContainText("5h Remaining: 88%, resets ");
+      await expect(usageCard).not.toContainText("2026-12-01T18:00:00Z");
+
+      // Send one turn, then verify Copy last response & Copy conversation write Markdown to clipboard.
+      await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+      await page.fill("#prompt-input", "River check");
+      await page.click("#send-btn");
+      await expect(page.locator(".msg-assistant strong", { hasText: "River" })).toBeVisible();
+
+      await page.click("#slash-btn");
+      await page.click('#slash-menu .slash-item:has(.slash-item-name:text-is("Copy last response"))');
+      await expect(page.locator("#toast-area")).toContainText("Last response copied to clipboard");
+      const copiedLast = await page.evaluate(() => navigator.clipboard.readText());
+      expect(copiedLast).toContain("**River**");
+
+      await page.click("#slash-btn");
+      await page.click('#slash-menu .slash-item:has(.slash-item-name:text-is("Copy conversation"))');
+      await expect(page.locator("#toast-area")).toContainText("Conversation exported to clipboard");
+      const copiedConvo = await page.evaluate(() => navigator.clipboard.readText());
+      expect(copiedConvo).toContain("# Puka Shell Conversation");
+      expect(copiedConvo).toContain("## User");
+      expect(copiedConvo).toContain("River check");
+      expect(copiedConvo).toContain("## Puka Shell");
     } finally {
       await srv.close();
       rmSync(dir, { recursive: true, force: true });

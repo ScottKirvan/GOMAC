@@ -271,6 +271,10 @@ export class TourGuideHttpServer {
   }
 
   private async handleUsage(res: ServerResponse): Promise<void> {
+    if (this.coordinator.isTurnActive()) {
+      this.sendJson(res, 409, { error: "Cannot check plan usage while a turn is active." });
+      return;
+    }
     if (!this.getUsage) {
       this.sendJson(res, 502, { error: "Plan usage is not configured." });
       return;

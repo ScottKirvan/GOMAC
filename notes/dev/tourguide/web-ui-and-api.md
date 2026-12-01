@@ -29,7 +29,10 @@ The frontend is static HTML/CSS/JS in `public/` (with `marked`, `DOMPurify`, and
   - Collapsible **Thought / Tool / Lookup** indicators (`agy` tool calls and `"mode":"inject"` query steps).
   - Inline **`@@GOMAC` Bridge Cards:** Leaflet map (`show-map-pin`, with coordinate/link fallback offline) and escaped place cards (`show-place-card`), plus toast notices (`show-notice`).
 - **Composer & Controls:**
-  - Multiline input with `/` **Slash Menu** skill picker and one-tap `autorun` chips.
+  - Multiline input with `/` **Command Palette** (`/` button with dedicated search box, or inline `/` filtering, supporting `ArrowUp`/`ArrowDown`/`Enter`/`Escape`) and one-tap `autorun` skill chips.
+  - **Built-in Commands (mirrored from `BojuBot`):**
+    - *Working:* `Stop reply` (while a turn is active), `Switch model`, `Switch mode`, `Usage` (queries `GET /api/usage` and renders a `.usage-card` with Antigravity plan limits formatted in browser-local time + session token counts), `New session`, `Copy last response`, `Copy conversation`, `Export session` (Markdown download), `Attach URL`, `Reload skills`, `Audit instructions file` (resets session and audits `INSTRUCTIONS.md`), `Help`.
+    - *Stubs (not yet supported or Obsidian-specific):* `Switch effort`, `Show sessions`, `Attach file`, `Open context file`, `Refresh context`, `Open settings`, `Report a problem`.
   - **Permission Mode** (`Read-only`, `Standard`, `Full access`) and **Model** selector.
   - **Send / Stop** button (aborts the active turn).
 
@@ -42,6 +45,7 @@ The frontend is static HTML/CSS/JS in `public/` (with `marked`, `DOMPurify`, and
 - `GET /api/status` — `{ online, mqttConnected, gps, permissionMode, activeModel, turnActive, version }`.
 - `GET /api/skills` — Parsed `SkillDef[]` from `/var/lib/gomac-tourguide/workspace/skills/`.
 - `GET /api/models` — Available `agy` models (cached from `agy models`).
+- `GET /api/usage` — Antigravity plan usage report (`agy --output-format json --print /usage`, epoch `1970-01-01` reset times omitted, ISO timestamps formatted client-side); returns `409 Conflict` while a turn is active.
 - `GET /api/chat` — Current continuous conversation metadata (`permissionMode`, `model`, `turnActive`) and transcript turns.
 
 ### Action / Turn Endpoints
