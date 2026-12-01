@@ -10,6 +10,21 @@
     typeof window.GOMAC_TOURGUIDE_RETRY_MS === "number" && window.GOMAC_TOURGUIDE_RETRY_MS > 0
       ? window.GOMAC_TOURGUIDE_RETRY_MS
       : 5000;
+  const PROBE_TIMEOUT_MS =
+    typeof window.GOMAC_TOURGUIDE_PROBE_TIMEOUT_MS === "number" &&
+    window.GOMAC_TOURGUIDE_PROBE_TIMEOUT_MS > 0
+      ? window.GOMAC_TOURGUIDE_PROBE_TIMEOUT_MS
+      : 5000;
+
+  async function fetchWithTimeout(url, options = {}, timeoutMs = PROBE_TIMEOUT_MS) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(url, { ...options, signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 
   const chatStream = document.getElementById("chat-stream");
   const gpsPill = document.getElementById("gps-pill");
@@ -399,7 +414,7 @@
 
   async function sendPayload(payload) {
     try {
-      const res = await fetch(apiUrl("/api/chat/message"), {
+      const res = await fetchWithTimeout(apiUrl("/api/chat/message"), {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(payload),
@@ -556,7 +571,7 @@
       sseInitialized = true;
     });
     es.addEventListener("error", () => {
-      void fetch(apiUrl("/api/status"))
+      void fetchWithTimeout(apiUrl("/api/status"))
         .then((res) => {
           if (!res.ok) enterDisconnectedState();
         })
@@ -649,7 +664,7 @@
 
   async function bootstrap() {
     try {
-      const statusRes = await fetch(apiUrl("/api/status"));
+      const statusRes = await fetchWithTimeout(apiUrl("/api/status"));
       if (!statusRes.ok) {
         enterDisconnectedState();
         return;

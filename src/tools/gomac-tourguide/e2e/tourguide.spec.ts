@@ -265,7 +265,9 @@ test.describe("Puka Shell Web UI", () => {
       await page.goto(`${pagesOrigin}/`);
 
       await expect(page.locator("#disconnected-banner")).toBeVisible();
-      await expect(page.locator("#disconnected-banner")).toContainText("Disconnected — connect to the tailnet");
+      await expect(page.locator("#disconnected-banner")).toContainText(
+        "Disconnected — turn on Tailscale, or allow this site to access your local network.",
+      );
       await expect(page.locator("#status-pill")).toHaveText("Disconnected");
       await expect(page.locator("#gps-pill")).toHaveText("GPS: --");
       await expect(page.locator("#prompt-input")).toBeDisabled();
@@ -291,6 +293,70 @@ test.describe("Puka Shell Web UI", () => {
       await srv.close();
       await new Promise<void>((resolve) => pagesServer.close(() => resolve()));
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("shows Connecting… then Disconnected when API requests hang without enabling the composer", async ({
+    page,
+  }) => {
+    const pagesServer = createServer((req, res) => {
+      const urlPath = (req.url ?? "/").split("?")[0] ?? "/";
+      if (urlPath === "/config.js") {
+        res.writeHead(200, { "content-type": "application/javascript; charset=utf-8" });
+        res.end(
+          [
+            'window.GOMAC_TOURGUIDE_API_BASE = "https://hanging-api.invalid:8092";',
+            "window.GOMAC_TOURGUIDE_PROBE_TIMEOUT_MS = 250;",
+            "window.GOMAC_TOURGUIDE_RETRY_MS = 250;",
+          ].join("\n"),
+        );
+        return;
+      }
+      const rel = urlPath === "/" ? "/index.html" : urlPath;
+      const safe = normalize(rel).replace(/^(\.\.[/\\])+/, "");
+      const filePath = join(PUBLIC_DIR, safe);
+      if (!filePath.startsWith(PUBLIC_DIR) || !existsSync(filePath) || !statSync(filePath).isFile()) {
+        res.writeHead(404);
+        res.end("not found");
+        return;
+      }
+      const types: Record<string, string> = {
+        ".html": "text/html; charset=utf-8",
+        ".js": "application/javascript; charset=utf-8",
+        ".css": "text/css; charset=utf-8",
+      };
+      res.writeHead(200, { "content-type": types[extname(filePath)] ?? "application/octet-stream" });
+      createReadStream(filePath).pipe(res);
+    });
+
+    await new Promise<void>((resolve) => pagesServer.listen(0, "127.0.0.1", () => resolve()));
+    const pagesAddr = pagesServer.address() as { port: number };
+    const pagesOrigin = `http://127.0.0.1:${pagesAddr.port}`;
+
+    // Hang every request to the API host (never fulfilled or aborted).
+    await page.route("https://hanging-api.invalid:8092/**", () => {
+      // Intentionally never resolve/fulfill/abort to simulate Tailscale off.
+    });
+
+    try {
+      await page.goto(`${pagesOrigin}/`);
+
+      // Immediately after load, before the probe times out: Connecting… and composer disabled.
+      await expect(page.locator("#status-pill")).toHaveText("Connecting…");
+      await expect(page.locator("#prompt-input")).toBeDisabled();
+      await expect(page.locator("#send-btn")).toBeDisabled();
+
+      // Within the probe timeout, transitions to Disconnected while composer stays disabled.
+      await expect(page.locator("#status-pill")).toHaveText("Disconnected", { timeout: 3_000 });
+      await expect(page.locator("#disconnected-banner")).toBeVisible();
+      await expect(page.locator("#disconnected-banner")).toContainText(
+        "Disconnected — turn on Tailscale, or allow this site to access your local network.",
+      );
+      await expect(page.locator("#prompt-input")).toBeDisabled();
+      await expect(page.locator("#send-btn")).toBeDisabled();
+    } finally {
+      await page.unroute("https://hanging-api.invalid:8092/**");
+      await new Promise<void>((resolve) => pagesServer.close(() => resolve()));
     }
   });
 });
