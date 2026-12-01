@@ -30,10 +30,17 @@ updates:
       - "/src/integrations/pianobar"
       - "/src/integrations/pianobar/homeassistant/www/gomac-pandora-card"
       - "/src/tools/gomtuu-dashboard"
+      - "/src/tools/gomac-tourguide"
     schedule:
       interval: "monthly"
     cooldown:
       default-days: 7
+    # vitest 5 requires Node.js >= 22.12; TheFlea runs these test suites on
+    # Debian's Node.js 20 before every deploy. Remove this once TheFlea is on
+    # Node.js 22+ (ScottKirvan/theFlea-infra#5).
+    ignore:
+      - dependency-name: "vitest"
+        versions: [">=5"]
     groups:
       npm-minor-and-patch:
         update-types: ["minor", "patch"]
