@@ -359,4 +359,115 @@ test.describe("Puka Shell Web UI", () => {
       await new Promise<void>((resolve) => pagesServer.close(() => resolve()));
     }
   });
+
+  test("keeps background reconnect open without timeout and recovers without reload after initial timeout", async ({
+    page,
+  }) => {
+    const dir = mkdtempSync(join(tmpdir(), "gomac-e2e-recover-"));
+    mkdirSync(join(dir, "skills"), { recursive: true });
+    const coord = new SessionCoordinator({
+      binaryPath: createMockAgy(dir),
+      workspaceDir: dir,
+    });
+    const probe = new OfflineProbe({
+      cacheMs: 60_000,
+      fetchFn: (async () => new Response(null, { status: 200 })) as typeof fetch,
+    });
+
+    const pagesServer = createServer((req, res) => {
+      const urlPath = (req.url ?? "/").split("?")[0] ?? "/";
+      if (urlPath === "/config.js") {
+        res.writeHead(200, { "content-type": "application/javascript; charset=utf-8" });
+        res.end(
+          [
+            "window.GOMAC_TOURGUIDE_API_BASE = window.GOMAC_TEST_API_BASE;",
+            "window.GOMAC_TOURGUIDE_PROBE_TIMEOUT_MS = 200;",
+            "window.GOMAC_TOURGUIDE_RETRY_MS = 50;",
+          ].join("\n"),
+        );
+        return;
+      }
+      const rel = urlPath === "/" ? "/index.html" : urlPath;
+      const safe = normalize(rel).replace(/^(\.\.[/\\])+/, "");
+      const filePath = join(PUBLIC_DIR, safe);
+      if (!filePath.startsWith(PUBLIC_DIR) || !existsSync(filePath) || !statSync(filePath).isFile()) {
+        res.writeHead(404);
+        res.end("not found");
+        return;
+      }
+      const types: Record<string, string> = {
+        ".html": "text/html; charset=utf-8",
+        ".js": "application/javascript; charset=utf-8",
+        ".css": "text/css; charset=utf-8",
+      };
+      res.writeHead(200, { "content-type": types[extname(filePath)] ?? "application/octet-stream" });
+      createReadStream(filePath).pipe(res);
+    });
+
+    await new Promise<void>((resolve) => pagesServer.listen(0, "127.0.0.1", () => resolve()));
+    const pagesAddr = pagesServer.address() as { port: number };
+    const pagesOrigin = `http://127.0.0.1:${pagesAddr.port}`;
+
+    const srv = new TourGuideHttpServer({
+      host: "127.0.0.1",
+      port: 0,
+      allowedOrigin: pagesOrigin,
+      publicDir: PUBLIC_DIR,
+      skillsDir: join(dir, "skills"),
+      coordinator: coord,
+      offlineProbe: probe,
+    });
+    const bound = await srv.start();
+    const apiBase = `http://${bound.host}:${bound.port}`;
+
+    await page.addInitScript((base: string) => {
+      (window as unknown as { GOMAC_TEST_API_BASE: string }).GOMAC_TEST_API_BASE = base;
+    }, apiBase);
+
+    let statusCount = 0;
+    let releaseSecondStatus!: () => void;
+    const secondStatusStarted = new Promise<void>((resolve) => {
+      const origRoute = page.route(`${apiBase}/api/status`, async (route) => {
+        statusCount += 1;
+        if (statusCount === 1) {
+          // First status check hangs past PROBE_TIMEOUT_MS (200ms) -> Connecting -> Disconnected.
+          return;
+        }
+        if (statusCount === 2) {
+          resolve();
+          await new Promise<void>((r) => {
+            releaseSecondStatus = r;
+          });
+          await route.continue();
+          return;
+        }
+        await route.continue();
+      });
+      void origRoute;
+    });
+
+    try {
+      await page.goto(`${pagesOrigin}/`);
+
+      await expect(page.locator("#status-pill")).toHaveText("Disconnected", { timeout: 3_000 });
+      await expect(page.locator("#disconnected-banner")).toBeVisible();
+
+      // Wait for the background reconnect request, hold it open longer than PROBE_TIMEOUT_MS (200ms)
+      // to prove it is NOT aborted by a 200ms timeout, then release it.
+      await secondStatusStarted;
+      await page.waitForTimeout(450);
+      expect(statusCount).toBe(2);
+      releaseSecondStatus();
+
+      // Recovers to Online without a page reload.
+      await expect(page.locator("#status-pill")).toHaveText("Online", { timeout: 3_000 });
+      await expect(page.locator("#disconnected-banner")).toBeHidden();
+      await expect(page.locator("#prompt-input")).toBeEnabled();
+    } finally {
+      await page.unroute(`${apiBase}/api/status`);
+      await srv.close();
+      await new Promise<void>((resolve) => pagesServer.close(() => resolve()));
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
