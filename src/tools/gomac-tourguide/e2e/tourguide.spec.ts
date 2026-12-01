@@ -489,4 +489,68 @@ test.describe("Puka Shell Web UI", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test("shows BojuBot-ported built-in and stubbed slash commands in / menu and executes them", async ({
+    page,
+  }) => {
+    const dir = mkdtempSync(join(tmpdir(), "gomac-e2e-slash-"));
+    mkdirSync(join(dir, "skills"), { recursive: true });
+    writeFileSync(
+      join(dir, "skills", "around-me.md"),
+      "---\ncategory: Exploration\ndescription: Around me\n---\nSKILL_OK",
+      "utf8",
+    );
+
+    const coord = new SessionCoordinator({
+      binaryPath: createMockAgy(dir),
+      workspaceDir: dir,
+    });
+    const srv = new TourGuideHttpServer({
+      host: "127.0.0.1",
+      port: 0,
+      publicDir: PUBLIC_DIR,
+      skillsDir: join(dir, "skills"),
+      coordinator: coord,
+      offlineProbe: new OfflineProbe({
+        cacheMs: 60_000,
+        fetchFn: (async () => new Response(null, { status: 200 })) as typeof fetch,
+      }),
+    });
+    const bound = await srv.start();
+    const baseUrl = `http://${bound.host}:${bound.port}`;
+
+    await page.route("**/*", (route) => {
+      if (route.request().url().startsWith(baseUrl)) return route.continue();
+      return route.fulfill({ status: 200, contentType: "image/png", body: Buffer.alloc(0) });
+    });
+
+    try {
+      await page.goto(baseUrl);
+      await expect(page.locator("#status-pill")).toHaveText("Online");
+
+      // Typing / opens menu with built-in commands, stubs, and skills.
+      await page.fill("#prompt-input", "/");
+      await expect(page.locator("#slash-menu")).toBeVisible();
+      await expect(page.locator("#slash-menu")).toContainText("/help");
+      await expect(page.locator("#slash-menu")).toContainText("/usage");
+      await expect(page.locator("#slash-menu")).toContainText("/new-session");
+      await expect(page.locator("#slash-menu")).toContainText("/show-sessions");
+      await expect(page.locator("#slash-menu")).toContainText("/audit-instructions");
+      await expect(page.locator("#slash-menu")).toContainText("/around-me");
+
+      // Filtering and running /help shows help card/toast without starting an agy turn.
+      await page.fill("#prompt-input", "/help");
+      await page.click('#slash-menu .slash-item:has-text("/help")');
+      await expect(page.locator("#toast-area")).toContainText("Puka Shell");
+
+      // Running a stubbed command (/show-sessions) shows stub notice.
+      await page.click("#slash-btn");
+      await expect(page.locator("#slash-menu")).toBeVisible();
+      await page.click('#slash-menu .slash-item:has-text("/show-sessions")');
+      await expect(page.locator("#toast-area")).toContainText("not supported");
+    } finally {
+      await srv.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

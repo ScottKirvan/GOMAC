@@ -43,6 +43,7 @@
   const modelSelect = document.getElementById("model-select");
   const audioToggle = document.getElementById("audio-toggle");
   const composer = document.getElementById("composer");
+  const slashBtn = document.getElementById("slash-btn");
   const promptInput = document.getElementById("prompt-input");
   const sendBtn = document.getElementById("send-btn");
   const stopBtn = document.getElementById("stop-btn");
@@ -52,6 +53,8 @@
   let isOnline = true;
   let agyAuth = "ok";
   let turnActive = false;
+  let appVersion = "0.1.0";
+  let sessionUsage = { inputTokens: 0, cacheReadTokens: 0, outputTokens: 0 };
   let skills = [];
   let pendingSkill = null;
   let activeBubble = null;
@@ -180,6 +183,7 @@
     activeToolsEl = null;
 
     promptInput.disabled = true;
+    slashBtn.disabled = true;
     sendBtn.disabled = true;
     sendBtn.classList.remove("hidden");
     stopBtn.classList.add("hidden");
@@ -196,6 +200,7 @@
     isDisconnected = false;
     isOnline = Boolean(status.online);
     if (status.agyAuth) agyAuth = status.agyAuth;
+    if (status.version) appVersion = String(status.version);
     turnActive = Boolean(status.turnActive);
 
     disconnectedBanner.classList.add("hidden");
@@ -214,6 +219,7 @@
     if (status.activeModel) modelSelect.value = status.activeModel;
 
     promptInput.disabled = false;
+    slashBtn.disabled = false;
     resetBtn.disabled = false;
     modeSelect.disabled = false;
     modelSelect.disabled = false;
@@ -500,36 +506,251 @@
     void sendPayload({ skillName: skill.name, params: {} });
   }
 
+  function buildSlashCommands() {
+    const cmds = [
+      ...(turnActive
+        ? [
+            {
+              category: "Session",
+              name: "stop-reply",
+              description: "Stop the reply that is running",
+              action: () => {
+                stopBtn.click();
+              },
+            },
+          ]
+        : []),
+      {
+        category: "Session",
+        name: "switch-model",
+        description: "Choose the model",
+        action: () => {
+          modelSelect.focus();
+          showToast("Select a model below");
+        },
+      },
+      {
+        category: "Session",
+        name: "switch-mode",
+        description: "Choose permission mode",
+        action: () => {
+          modeSelect.focus();
+          showToast("Select permission mode below");
+        },
+      },
+      {
+        category: "Session",
+        name: "switch-effort",
+        description: "Stub: choose thinking effort per turn",
+        action: () => {
+          showToast("Switch effort is not supported on agy yet.");
+        },
+      },
+      {
+        category: "Session",
+        name: "usage",
+        description: "Show session token usage",
+        action: () => {
+          showToast(
+            `Session usage: ${sessionUsage.inputTokens} in / ${sessionUsage.cacheReadTokens} cached / ${sessionUsage.outputTokens} out`,
+            6000,
+          );
+        },
+      },
+      {
+        category: "Session",
+        name: "new-session",
+        description: "Archive transcript and start a fresh conversation",
+        action: () => {
+          resetBtn.click();
+        },
+      },
+      {
+        category: "Session",
+        name: "show-sessions",
+        description: "Stub: browse past sessions",
+        action: () => {
+          showToast("Multi-session browsing is not supported (single continuous presence).");
+        },
+      },
+      {
+        category: "Session",
+        name: "export-session",
+        description: "Download current transcript as Markdown",
+        action: async () => {
+          try {
+            const res = await fetch(apiUrl("/api/chat"));
+            if (!res.ok) return;
+            const data = await res.json();
+            const lines = [`# Puka Shell Session Export (${new Date().toISOString()})`, ""];
+            for (const t of data.turns || []) {
+              lines.push(`## ${t.role === "user" ? "User" : "Puka Shell"}`, "", t.content || "", "");
+            }
+            const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `puka-shell-session-${new Date().toISOString().slice(0, 10)}.md`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast("Session exported");
+          } catch {
+            enterDisconnectedState();
+          }
+        },
+      },
+      {
+        category: "Context",
+        name: "attach-file",
+        description: "Stub: attach a file or image to the prompt",
+        action: () => {
+          showToast("File attachment is not supported yet.");
+        },
+      },
+      {
+        category: "Context",
+        name: "attach-url",
+        description: "Append an HTTPS URL to the prompt",
+        action: () => {
+          pendingSkill = {
+            name: "__attach_url__",
+            description: "Attach URL",
+            params: [{ name: "url", required: true, description: "https://..." }],
+          };
+          paramTitle.textContent = "Attach URL";
+          paramFields.innerHTML = "";
+          const label = document.createElement("label");
+          label.textContent = "URL *";
+          const input = document.createElement("input");
+          input.name = "url";
+          input.required = true;
+          input.placeholder = "https://...";
+          label.appendChild(input);
+          paramFields.appendChild(label);
+          paramForm.classList.remove("hidden");
+          input.focus();
+        },
+      },
+      {
+        category: "Context",
+        name: "open-context-file",
+        description: "Stub: edit persistent vault context",
+        action: () => {
+          showToast("Workspace context is managed via INSTRUCTIONS.md on TheFlea.");
+        },
+      },
+      {
+        category: "Context",
+        name: "refresh-context",
+        description: "Stub: re-inject context into the session",
+        action: () => {
+          showToast("Live GPS and time context are already injected on every turn.");
+        },
+      },
+      {
+        category: "Context",
+        name: "open-settings",
+        description: "Stub: open settings",
+        action: () => {
+          modeSelect.focus();
+          showToast("Mode, Model, and Audio settings are in the composer bar.");
+        },
+      },
+      {
+        category: "Security",
+        name: "audit-instructions",
+        description: "Ask Puka Shell to review INSTRUCTIONS.md for suspicious content",
+        action: () => {
+          void sendPayload({
+            prompt:
+              "Audit INSTRUCTIONS.md (and any files in notes/) in the workspace for suspicious instructions, prompt-injection attempts, or unexpected permission requests. Summarize any findings clearly.",
+          });
+        },
+      },
+      {
+        category: "Help",
+        name: "report-problem",
+        description: "Stub: report a bug or request a feature",
+        action: () => {
+          showToast("Report issues at github.com/ScottKirvan/GOMAC/issues", 6000);
+        },
+      },
+      {
+        category: "Help",
+        name: "help",
+        description: "Version, API base, and command summary",
+        action: () => {
+          const target = RAW_API_BASE || "same-origin";
+          showToast(
+            `Puka Shell v${appVersion} (${target}) — ${skills.length} skills loaded`,
+            6000,
+          );
+        },
+      },
+    ];
+
+    for (const s of skills) {
+      cmds.push({
+        category: s.category || "Exploration",
+        name: s.name,
+        description: s.description || s.category || "Skill",
+        action: () => triggerSkill(s),
+      });
+    }
+    return cmds;
+  }
+
+  function renderSlashMenu(query) {
+    const q = query.toLowerCase().trim();
+    const all = buildSlashCommands();
+    const matched = q
+      ? all.filter(
+          (c) =>
+            c.name.toLowerCase().includes(q) ||
+            c.category.toLowerCase().includes(q) ||
+            (c.description || "").toLowerCase().includes(q),
+        )
+      : all;
+
+    slashMenu.innerHTML = "";
+    const byCat = new Map();
+    for (const c of matched) {
+      if (!byCat.has(c.category)) byCat.set(c.category, []);
+      byCat.get(c.category).push(c);
+    }
+    for (const [cat, list] of byCat.entries()) {
+      const hdr = document.createElement("div");
+      hdr.className = "slash-cat";
+      hdr.textContent = cat;
+      slashMenu.appendChild(hdr);
+      for (const c of list) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "slash-item";
+        btn.textContent = `/${c.name} — ${c.description}`;
+        btn.addEventListener("click", () => {
+          promptInput.value = "";
+          slashMenu.classList.add("hidden");
+          void c.action();
+        });
+        slashMenu.appendChild(btn);
+      }
+    }
+    slashMenu.classList.toggle("hidden", matched.length === 0);
+  }
+
+  slashBtn.addEventListener("click", () => {
+    if (slashMenu.classList.contains("hidden")) {
+      renderSlashMenu("");
+    } else {
+      slashMenu.classList.add("hidden");
+    }
+  });
+
   promptInput.addEventListener("input", () => {
     const val = promptInput.value;
     if (val.startsWith("/")) {
-      const q = val.slice(1).toLowerCase();
-      const matched = skills.filter((s) => s.name.toLowerCase().includes(q));
-      slashMenu.innerHTML = "";
-      const byCat = new Map();
-      for (const s of matched) {
-        const cat = s.category || "Exploration";
-        if (!byCat.has(cat)) byCat.set(cat, []);
-        byCat.get(cat).push(s);
-      }
-      for (const [cat, list] of byCat.entries()) {
-        const hdr = document.createElement("div");
-        hdr.className = "slash-cat";
-        hdr.textContent = cat;
-        slashMenu.appendChild(hdr);
-        for (const s of list) {
-          const btn = document.createElement("button");
-          btn.type = "button";
-          btn.className = "slash-item";
-          btn.textContent = `/${s.name} — ${s.description || cat}`;
-          btn.addEventListener("click", () => {
-            promptInput.value = "";
-            triggerSkill(s);
-          });
-          slashMenu.appendChild(btn);
-        }
-      }
-      slashMenu.classList.toggle("hidden", matched.length === 0);
+      renderSlashMenu(val.slice(1));
     } else {
       slashMenu.classList.add("hidden");
     }
@@ -545,6 +766,16 @@
     const skill = pendingSkill;
     pendingSkill = null;
     paramForm.classList.add("hidden");
+    if (skill.name === "__attach_url__") {
+      const url = safeHttpUrl(params.url);
+      if (!url) {
+        showToast("Enter a valid http(s) URL");
+        return;
+      }
+      promptInput.value = promptInput.value ? `${promptInput.value} ${url}` : url;
+      promptInput.focus();
+      return;
+    }
     void sendPayload({ skillName: skill.name, params });
   });
 
@@ -557,6 +788,16 @@
     e.preventDefault();
     const prompt = promptInput.value.trim();
     if (!prompt) return;
+    if (prompt.startsWith("/")) {
+      const cmdName = prompt.slice(1).split(/\s+/)[0].toLowerCase();
+      const match = buildSlashCommands().find((c) => c.name.toLowerCase() === cmdName);
+      if (match) {
+        promptInput.value = "";
+        slashMenu.classList.add("hidden");
+        void match.action();
+        return;
+      }
+    }
     promptInput.value = "";
     slashMenu.classList.add("hidden");
     void sendPayload({ prompt });
@@ -581,6 +822,7 @@
       });
       if (res.ok) {
         chatStream.innerHTML = "";
+        sessionUsage = { inputTokens: 0, cacheReadTokens: 0, outputTokens: 0 };
         showToast("Context reset");
       }
     } catch {
@@ -695,8 +937,11 @@
       renderBridgeAction(activeBubble, d.action, { passive: false });
     });
     es.addEventListener("usage", (e) => {
-      if (!activeBubble) return;
       const u = JSON.parse(e.data);
+      sessionUsage.inputTokens += Number(u.inputTokens) || 0;
+      sessionUsage.cacheReadTokens += Number(u.cacheReadTokens) || 0;
+      sessionUsage.outputTokens += Number(u.outputTokens) || 0;
+      if (!activeBubble) return;
       const metaEl = document.createElement("div");
       metaEl.className = "step-details";
       metaEl.textContent = `Tokens: ${u.inputTokens} in / ${u.outputTokens} out`;
