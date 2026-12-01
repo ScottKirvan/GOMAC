@@ -210,4 +210,36 @@ setInterval(() => {}, 1000);
     expect(turn.content).toContain("Permission mode mismatch");
     expect(coord.isTurnActive()).toBe(false);
   }, 10_000);
+
+  it("includes [GOMAC SPEAKING MODE] in agy stdin when audioEnabled is true while keeping transcript clean", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "gomac-coord-audio-"));
+    tempDirs.push(dir);
+
+    const bin = createMockAgyBinary(
+      dir,
+      `
+import { appendFileSync, readFileSync } from "node:fs";
+const input = JSON.parse(readFileSync(0, "utf8").trim()).message.content;
+appendFileSync(${JSON.stringify(join(dir, "prompts.jsonl"))}, JSON.stringify(input) + "\\n");
+console.log(JSON.stringify({ event: "init", conversation_id: "conv-audio", init: { permission_mode: "request-review" } }));
+console.log(JSON.stringify({ event: "step_update", step_update: { step_index: 0, step_type: "agent_response", state: "DONE", text_delta: "Written answer." } }));
+console.log(JSON.stringify({ event: "result", result: { status: "SUCCESS", conversation_id: "conv-audio" } }));
+`,
+    );
+
+    const coord = new SessionCoordinator({ binaryPath: bin, workspaceDir: dir });
+    await coord.sendMessage("Silent turn");
+    await coord.sendMessage("Spoken turn", {}, { audioEnabled: true });
+
+    const prompts = readFileSync(join(dir, "prompts.jsonl"), "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l) as string);
+    expect(prompts[0]).not.toContain("[GOMAC SPEAKING MODE]");
+    expect(prompts[1]).toContain("[GOMAC SPEAKING MODE]");
+    expect(prompts[1]).toContain('@@GOMAC {"action":"speak"');
+
+    const turns = coord.getState().turns;
+    expect(turns.find((t) => t.role === "user" && t.content === "Spoken turn")).toBeDefined();
+  });
 });

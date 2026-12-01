@@ -46,6 +46,10 @@ export class TurnActiveError extends Error {
   }
 }
 
+export interface SendMessageOptions {
+  audioEnabled?: boolean;
+}
+
 export interface TurnEventListener {
   onTurnStart?: (turnId: string) => void;
   onThoughtDelta?: (delta: string) => void;
@@ -202,6 +206,7 @@ export class SessionCoordinator {
   async sendMessage(
     rawPrompt: string,
     listener: TurnEventListener = {},
+    options: SendMessageOptions = {},
   ): Promise<TranscriptTurn> {
     if (this.turnInFlight) {
       throw new TurnActiveError();
@@ -222,7 +227,11 @@ export class SessionCoordinator {
     const assistantTurnId = randomUUID();
     listener.onTurnStart?.(assistantTurnId);
 
-    const promptForAgy = this.buildPromptForAgy(rawPrompt, !meta.agyConversationId);
+    const promptForAgy = this.buildPromptForAgy(
+      rawPrompt,
+      !meta.agyConversationId,
+      options.audioEnabled === true,
+    );
     const mode = this.permissionMode;
     const agent = agyConversationAgent(mode, this.capabilities);
     const acc: TurnAccumulator = {
@@ -401,7 +410,11 @@ export class SessionCoordinator {
     };
   }
 
-  private buildPromptForAgy(rawPrompt: string, isFirstTurn: boolean): string {
+  private buildPromptForAgy(
+    rawPrompt: string,
+    isFirstTurn: boolean,
+    audioEnabled = false,
+  ): string {
     const parts: string[] = [];
     if (isFirstTurn) {
       const instructionsPath = join(this.workspaceDir, "INSTRUCTIONS.md");
@@ -418,6 +431,11 @@ export class SessionCoordinator {
     }
     const liveContext = this.getLiveContextHeader?.();
     if (liveContext) parts.push(liveContext);
+    if (audioEnabled) {
+      parts.push(
+        '[GOMAC SPEAKING MODE]\nAudio is ON. Answer in written Markdown as usual AND also emit a spoken answer on its own line using the UI bridge:\n@@GOMAC {"action":"speak","text":"<spoken reply>"}',
+      );
+    }
     parts.push(rawPrompt);
     return parts.join("\n\n");
   }
