@@ -87,13 +87,15 @@ export function loadSkills(folder: string): SkillDef[] {
 }
 
 /**
- * Strip any leading `@@GOMAC` directive prefix from user-supplied param values
+ * Strip any leading `@@<TAG>` directive prefix from user-supplied param values
  * so parameter input cannot inject UI-bridge directives.
  */
-export function escapeSkillParamValue(value: string): string {
+export function escapeSkillParamValue(value: string, directiveTag = "GOMAC"): string {
+  const escapedTag = directiveTag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pattern = new RegExp(`^\\s*@@${escapedTag}\\b`, "gi");
   return value
     .split(/\r?\n/)
-    .map((line) => line.replace(/^\s*@@GOMAC\b/gi, "[GOMAC]"))
+    .map((line) => line.replace(pattern, `[${directiveTag}]`))
     .join(" ")
     .trim();
 }
@@ -101,6 +103,7 @@ export function escapeSkillParamValue(value: string): string {
 export function renderSkillPrompt(
   skill: SkillDef,
   values: Record<string, string> = {},
+  directiveTag = "GOMAC",
 ): string {
   for (const param of skill.params ?? []) {
     if (param.required && !(values[param.id] ?? "").trim()) {
@@ -110,6 +113,6 @@ export function renderSkillPrompt(
 
   return skill.body.replace(/\{\{(\w+)\}\}/g, (_m, key: string) => {
     const raw = values[key] ?? "";
-    return escapeSkillParamValue(raw);
+    return escapeSkillParamValue(raw, directiveTag);
   });
 }
