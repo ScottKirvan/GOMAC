@@ -222,8 +222,11 @@ export function formatAgyUsage(
         typeof b["remaining_fraction"] === "number"
           ? `${Math.round(b["remaining_fraction"] * 100)}%${left}`
           : "unknown";
+      const rawReset = typeof b["reset_time"] === "string" ? b["reset_time"] : "";
+      const resetMs = rawReset ? Date.parse(rawReset) : NaN;
+      // Unused buckets (e.g. Claude/GPT on Gemini-only plans) return the Unix epoch (1970-01-01).
       const reset =
-        typeof b["reset_time"] === "string" ? `, resets ${formatTime(b["reset_time"])}` : "";
+        Number.isFinite(resetMs) && resetMs > 0 ? `, resets ${formatTime(rawReset)}` : "";
       lines.push(`  ${name}: ${pct}${reset}`);
     }
   }
@@ -247,7 +250,8 @@ export async function fetchAgyPlanUsage(
     env,
     USAGE_TIMEOUT_MS,
   );
-  return formatAgyUsage(out);
+  // Keep raw ISO timestamps so the browser formats reset times in the user's local timezone.
+  return formatAgyUsage(out, (iso) => iso);
 }
 
 const DENIED_PREFIX = "permission check failed";

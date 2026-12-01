@@ -416,6 +416,9 @@ setInterval(() => {}, 1000);
       const modelsDuringTurn = await fetch(`${base}/api/models`);
       expect(modelsDuringTurn.status).toBe(409);
 
+      const usageDuringTurn = await fetch(`${base}/api/usage`);
+      expect(usageDuringTurn.status).toBe(409);
+
       const second = await fetch(`${base}/api/chat/message`, {
         method: "POST",
         headers: { "content-type": "application/json" },
