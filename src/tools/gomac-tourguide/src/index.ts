@@ -4,6 +4,7 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  fetchAgyPlanUsage,
   findAgyBinary,
   listAgyModels,
   probeAgyCapabilities,
@@ -62,6 +63,7 @@ async function main(): Promise<void> {
     coordinator,
     mqttProvider,
     getModels: () => listAgyModels(binaryPath, agyEnv, workspaceDir),
+    getUsage: () => fetchAgyPlanUsage(binaryPath, agyEnv, workspaceDir),
   });
 
   const bound = await httpServer.start();

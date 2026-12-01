@@ -12,6 +12,7 @@ import {
   agyPromptLine,
   buildAgySpawnArgs,
   createAgyStreamHandler,
+  formatAgyUsage,
   isAgyAgentRejection,
   isAgyDenialNotice,
   isAgyPermissionModeAllowed,
@@ -236,5 +237,35 @@ describe("recorded agy 1.5.18 fixtures", () => {
     expect(isAgyDenialNotice('a tool required the "command" permission that headless mode cannot prompt for')).toBe(true);
     expect(isAgyAgentRejection('unknown agent "gomac-tourguide"')).toBe(true);
     expect(agyApiError("error: Not logged in").errorCode).toBe("agy_auth");
+  });
+
+  it("formats agy --print /usage JSON buckets and rejects error responses", () => {
+    const out = formatAgyUsage(
+      JSON.stringify({
+        status: "SUCCESS",
+        command: {
+          data: {
+            groups: [
+              {
+                name: "Gemini 3",
+                buckets: [
+                  {
+                    name: "5h Remaining",
+                    remaining_fraction: 0.85,
+                    reset_time: "2026-12-01T18:00:00Z",
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      }),
+      (iso) => iso,
+    );
+    expect(out).toBe("Gemini 3\n  5h Remaining: 85%, resets 2026-12-01T18:00:00Z");
+
+    expect(() =>
+      formatAgyUsage(JSON.stringify({ status: "ERROR", error: "Not logged in" })),
+    ).toThrow("Not logged in");
   });
 });

@@ -196,6 +196,7 @@ test.describe("Puka Shell Web UI", () => {
       publicDir: PUBLIC_DIR,
       skillsDir: join(dir, "skills"),
       coordinator: coord,
+      getUsage: async () => "Gemini 3\n  5h Remaining: 88%",
       offlineProbe: new OfflineProbe({
         cacheMs: 60_000,
         fetchFn: (async () => new Response(null, { status: 200 })) as typeof fetch,
@@ -511,6 +512,7 @@ test.describe("Puka Shell Web UI", () => {
       publicDir: PUBLIC_DIR,
       skillsDir: join(dir, "skills"),
       coordinator: coord,
+      getUsage: async () => "Gemini 3\n  5h Remaining: 88%",
       offlineProbe: new OfflineProbe({
         cacheMs: 60_000,
         fetchFn: (async () => new Response(null, { status: 200 })) as typeof fetch,
@@ -548,6 +550,11 @@ test.describe("Puka Shell Web UI", () => {
       await expect(page.locator("#slash-menu")).toBeVisible();
       await page.click('#slash-menu .slash-item:has-text("/show-sessions")');
       await expect(page.locator("#toast-area")).toContainText("not supported");
+
+      // Running /usage fetches /api/usage and renders the plan usage card in #chat-stream.
+      await page.click("#slash-btn");
+      await page.click('#slash-menu .slash-item:has-text("/usage")');
+      await expect(page.locator("#chat-stream")).toContainText("5h Remaining: 88%");
     } finally {
       await srv.close();
       rmSync(dir, { recursive: true, force: true });

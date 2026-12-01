@@ -231,6 +231,7 @@ setInterval(() => {}, 1000);
       publicDir: join(dir, "public"),
       skillsDir: join(dir, "skills"),
       coordinator: coord,
+      getUsage: async () => "Gemini 3\n  5h Remaining: 90%",
       offlineProbe: new OfflineProbe({
         cacheMs: 60_000,
         fetchFn: (async () => new Response(null, { status: 200 })) as typeof fetch,
@@ -395,6 +396,7 @@ setInterval(() => {}, 1000);
       publicDir: join(dir, "public"),
       skillsDir: join(dir, "skills"),
       coordinator: coord,
+      getUsage: async () => "Gemini 3\n  5h Remaining: 90%",
       offlineProbe: new OfflineProbe({
         cacheMs: 60_000,
         fetchFn: (async () => new Response(null, { status: 200 })) as typeof fetch,
@@ -448,6 +450,7 @@ setInterval(() => {}, 1000);
       publicDir: join(dir, "public"),
       skillsDir: join(dir, "skills"),
       coordinator: coord,
+      getUsage: async () => "Gemini 3\n  5h Remaining: 90%",
       offlineProbe: new OfflineProbe({
         cacheMs: 60_000,
         fetchFn: (async () => new Response(null, { status: 200 })) as typeof fetch,
@@ -533,6 +536,10 @@ setInterval(() => {}, 1000);
         body: JSON.stringify({ permissionMode: "readonly" }),
       });
       expect(patchBad.status).toBe(403);
+
+      const usageRes = await fetch(`${base}/api/usage`);
+      expect(usageRes.status).toBe(200);
+      expect(await usageRes.json()).toEqual({ usage: "Gemini 3\n  5h Remaining: 90%" });
     } finally {
       await srv.close();
     }
