@@ -1023,6 +1023,7 @@ export function computeEffectiveWind(weather, speedMps, courseDeg) {
   let headwindKph;
   let crosswindKph;
   let airspeedKph;
+  let airspeedDirectionDeg;
 
   if (mode === "apparent") {
     const relRad = (weather.windDirectionDeg * Math.PI) / 180;
@@ -1030,34 +1031,44 @@ export function computeEffectiveWind(weather, speedMps, courseDeg) {
     crosswindKph = weather.windSpeedKph * Math.sin(relRad);
     airspeedKph = weather.windSpeedKph;
     headwindKph = apparentHeadKph - vehKph;
+    if (courseDeg !== undefined && Number.isFinite(courseDeg)) {
+      airspeedDirectionDeg = (((courseDeg + weather.windDirectionDeg) % 360) + 360) % 360;
+    }
   } else {
     if (courseDeg === undefined || !Number.isFinite(courseDeg)) return undefined;
     const deltaRad = ((weather.windDirectionDeg - courseDeg) * Math.PI) / 180;
     headwindKph = weather.windSpeedKph * Math.cos(deltaRad);
     crosswindKph = weather.windSpeedKph * Math.sin(deltaRad);
     airspeedKph = Math.hypot(vehKph + headwindKph, crosswindKph);
+    const relAngleDeg = (Math.atan2(crosswindKph, vehKph + headwindKph) * 180) / Math.PI;
+    airspeedDirectionDeg = (((courseDeg + relAngleDeg) % 360) + 360) % 360;
   }
 
   return {
     airspeedMph: airspeedKph * KPH_TO_MPH,
+    airspeedDirectionDeg,
     headwindMph: headwindKph * KPH_TO_MPH,
     crosswindMph: crosswindKph * KPH_TO_MPH,
   };
 }
 
 /**
- * Formats the live driving effective-wind line (airspeed, headwind/tailwind,
+ * Formats the live driving effective-wind line (airspeed, direction, headwind/tailwind,
  * and crosswind when >= 3 mph). Returns empty string when parked or unavailable.
  */
 export function effectiveWindHtml(weather, speedMps, courseDeg) {
   const eff = computeEffectiveWind(weather, speedMps, courseDeg);
   if (!eff) return "";
+  const dirLabel =
+    eff.airspeedDirectionDeg !== undefined
+      ? `, ${String(Math.round(eff.airspeedDirectionDeg) % 360).padStart(3, "0")}°`
+      : "";
   const headRounded = Math.round(eff.headwindMph);
   const headLabel =
     headRounded > 0 ? `+${headRounded} headwind` : headRounded < 0 ? `${Math.abs(headRounded)} tailwind` : "0 headwind";
   const crossAbs = Math.round(Math.abs(eff.crosswindMph));
   const crossLabel = crossAbs >= 3 ? ` · ${crossAbs} xwind` : "";
-  return `Airspeed <span class="v">${Math.round(eff.airspeedMph)}</span> mph · ${headLabel}${crossLabel}`;
+  return `Airspeed <span class="v">${Math.round(eff.airspeedMph)}</span> mph${dirLabel} · ${headLabel}${crossLabel}`;
 }
 
 
