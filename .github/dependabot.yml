@@ -35,12 +35,15 @@ updates:
       interval: "monthly"
     cooldown:
       default-days: 7
-    # vitest 5 requires Node.js >= 22.12; TheFlea runs these test suites on
-    # Debian's Node.js 20 before every deploy. Remove this once TheFlea is on
-    # Node.js 22+ (ScottKirvan/theFlea-infra#5).
+    # vitest 5 and jsdom 31 require a newer Node.js than TheFlea's Debian
+    # Node.js 20, which runs these test suites before every deploy (jsdom 31
+    # crashes the Pandora card's test workers there). Remove these once
+    # TheFlea is on Node.js 22+ (ScottKirvan/theFlea-infra#5).
     ignore:
       - dependency-name: "vitest"
         versions: [">=5"]
+      - dependency-name: "jsdom"
+        versions: [">=31"]
     groups:
       npm-minor-and-patch:
         update-types: ["minor", "patch"]
