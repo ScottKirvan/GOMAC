@@ -17,7 +17,6 @@ describe("MqttContextProvider helpers", () => {
     expect(applyPositionMessage(pos, "gps/phone/course_deg", "215", "gps/phone", t0)).toBe(true);
     expect(applyPositionMessage(pos, "gps/phone/unknown", "123", "gps/phone", t0)).toBe(false);
     expect(applyPositionMessage(pos, "other/topic", "123", "gps/phone", t0)).toBe(false);
-    expect(applyPositionMessage(pos, "gps/phone/latitude", "99.9", "gps/phone", t0, true)).toBe(false);
 
     expect(pos).toEqual({
       latitude: 45.5017,
@@ -26,7 +25,28 @@ describe("MqttContextProvider helpers", () => {
       speedMps: 0.2,
       courseDeg: 215,
       updatedAt: t0,
+      retained: false,
     });
+  });
+
+  it("accepts retained GPS values as last-known with unknown age, and clears retained on live fix", () => {
+    const pos: PositionSnapshot = {};
+    const t0 = 1_700_000_000_000;
+    expect(applyPositionMessage(pos, "gps/phone/latitude", "39.0189", "gps/phone", t0, true)).toBe(true);
+    expect(applyPositionMessage(pos, "gps/phone/longitude", "-77.0498", "gps/phone", t0, true)).toBe(true);
+    expect(pos.retained).toBe(true);
+
+    // Even days later (well past staleMs), retained GPS still renders as last known, age unknown.
+    const daysLater = t0 + 3 * 24 * 60 * 60 * 1000;
+    const retainedHeader = formatLiveContextHeader(pos, daysLater, 300_000);
+    expect(retainedHeader).toContain("GPS: 39.0189, -77.0498 (last known, age unknown)");
+    expect(retainedHeader).not.toContain("GPS: Unavailable");
+
+    // Once a live (non-retained) fix arrives, age is reported normally.
+    expect(applyPositionMessage(pos, "gps/phone/latitude", "39.0190", "gps/phone", daysLater, false)).toBe(true);
+    expect(pos.retained).toBe(false);
+    const liveHeader = formatLiveContextHeader(pos, daysLater + 5_000, 300_000);
+    expect(liveHeader).toContain("GPS: 39.0190, -77.0498 (age: 5s)");
   });
 
   it("derives hemisphere-aware seasons", () => {

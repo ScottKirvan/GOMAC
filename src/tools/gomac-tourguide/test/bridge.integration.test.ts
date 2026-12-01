@@ -82,6 +82,52 @@ describe("TourGuideBridge & mode:inject round-trip", () => {
     expect(features[0]?.bearing).toBeTruthy();
   });
 
+  it("sends identifying User-Agent and falls back on 502 from primary Overpass", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "gomac-bridge-retry-"));
+    tempDirs.push(dir);
+
+    const calls: Array<{ url: string; userAgent: string | null }> = [];
+    const bridge = new TourGuideBridge({
+      workspaceDir: dir,
+      fetchFn: (async (url: string | URL | Request, init?: RequestInit) => {
+        const headers = new Headers(init?.headers);
+        calls.push({ url: String(url), userAgent: headers.get("user-agent") });
+        if (calls.length === 1) {
+          return { ok: false, status: 502, json: async () => ({}) } as Response;
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            elements: [
+              {
+                type: "node",
+                lat: 39.019,
+                lon: -77.05,
+                tags: { name: "Sligo Creek", waterway: "stream" },
+              },
+            ],
+          }),
+        } as Response;
+      }) as typeof fetch,
+    });
+
+    const mapRes = await bridge.executeQuery({
+      query: "map-lookup",
+      lat: 39.0189,
+      lon: -77.0498,
+    });
+
+    expect(mapRes.ok).toBe(true);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.url).toContain("overpass-api.de");
+    expect(calls[1]?.url).not.toBe(calls[0]?.url);
+    expect(calls[0]?.userAgent).toMatch(
+      /^gomac-tourguide\/\S+ \(\+https:\/\/github\.com\/ScottKirvan\/GOMAC\)$/,
+    );
+    expect(calls[1]?.userAgent).toBe(calls[0]?.userAgent);
+  });
+
   it("caps inject loops at 3 rounds and emits the required notice", async () => {
     const dir = mkdtempSync(join(tmpdir(), "gomac-bridge-cap-"));
     tempDirs.push(dir);

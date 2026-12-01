@@ -16,7 +16,21 @@ export interface BridgeOptions {
   overpassTimeoutMs?: number;
 }
 
-const DEFAULT_OVERPASS_URL = "https://overpass-api.de/api/interpreter";
+const OVERPASS_ENDPOINTS = [
+  "https://overpass-api.de/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter",
+] as const;
+const TOURGUIDE_VERSION = (() => {
+  try {
+    const pkg = JSON.parse(
+      readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
+    ) as { version?: string };
+    return pkg.version ?? "0.1.0";
+  } catch {
+    return "0.1.0";
+  }
+})();
+const OVERPASS_USER_AGENT = `gomac-tourguide/${TOURGUIDE_VERSION} (+https://github.com/ScottKirvan/GOMAC)`;
 const DEFAULT_OVERPASS_TIMEOUT_MS = 8_000;
 const DEFAULT_FEATURE_TYPES = ["waterway", "natural", "leisure", "tourism", "place"] as const;
 const CARDINALS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"] as const;
@@ -199,15 +213,36 @@ export class TourGuideBridge {
     const timer = setTimeout(() => controller.abort(), this.overpassTimeoutMs);
 
     try {
-      const res = await this.fetchFn(DEFAULT_OVERPASS_URL, {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: `data=${encodeURIComponent(overpassQuery)}`,
-        signal: controller.signal,
-      });
-      if (!res.ok) {
-        logWarn("bridge", "Overpass HTTP error", { status: res.status });
-        return { query: q.query, ok: false, error: `Overpass HTTP ${res.status}` };
+      let res: Response | null = null;
+      let lastError = "Overpass lookup failed";
+
+      for (let i = 0; i < OVERPASS_ENDPOINTS.length; i += 1) {
+        const endpoint = OVERPASS_ENDPOINTS[i]!;
+        try {
+          const attempt = await this.fetchFn(endpoint, {
+            method: "POST",
+            headers: {
+              "content-type": "application/x-www-form-urlencoded",
+              "user-agent": OVERPASS_USER_AGENT,
+            },
+            body: `data=${encodeURIComponent(overpassQuery)}`,
+            signal: controller.signal,
+          });
+          if (attempt.ok) {
+            res = attempt;
+            break;
+          }
+          lastError = `Overpass HTTP ${attempt.status}`;
+          logWarn("bridge", "Overpass HTTP error", { endpoint, status: attempt.status });
+        } catch (err) {
+          if (controller.signal.aborted) throw err;
+          lastError = err instanceof Error ? err.message : "Overpass lookup failed";
+          logWarn("bridge", "Overpass request failed", { endpoint, error: lastError });
+        }
+      }
+
+      if (!res) {
+        return { query: q.query, ok: false, error: lastError };
       }
 
       const json = (await res.json()) as { elements?: OverpassElement[] };

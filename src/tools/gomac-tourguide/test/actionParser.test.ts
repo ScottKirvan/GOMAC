@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { extractGomacDirectives } from "../src/bridge/actionParser.js";
 import { sanitizeBridgeAction } from "../src/bridge/TourGuideBridge.js";
 
@@ -20,6 +20,21 @@ describe("actionParser", () => {
     expect(res.actions).toEqual([
       { action: "show-map-pin", lat: 45.5, lon: -73.5, label: "River" },
     ]);
+  });
+
+  it("logs malformed @@GOMAC lines only when logMalformed is not false", () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const partial = 'Streaming...\n@@GOMAC {"action":"show-map-';
+      extractGomacDirectives(partial, { logMalformed: false });
+      expect(warnSpy).not.toHaveBeenCalled();
+
+      extractGomacDirectives(partial);
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(warnSpy.mock.calls[0]?.[0]).toContain("Malformed @@GOMAC line");
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 
   it("strips unsafe URL schemes from bridge actions", () => {

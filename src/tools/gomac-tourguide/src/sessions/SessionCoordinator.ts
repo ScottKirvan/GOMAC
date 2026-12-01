@@ -310,7 +310,7 @@ export class SessionCoordinator {
         listener.onThoughtDelta?.(delta);
       },
       onTextPreview: (blockText) => {
-        const cleaned = extractGomacDirectives(blockText).clean;
+        const cleaned = extractGomacDirectives(blockText, { logMalformed: false }).clean;
         if (cleaned) acc.previewFallback = cleaned;
         listener.onTextPreview?.(cleaned);
       },

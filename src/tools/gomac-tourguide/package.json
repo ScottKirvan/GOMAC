@@ -11,7 +11,7 @@
     "build": "tsc -p tsconfig.json && npm run build:vendor",
     "build:vendor": "node scripts/copy-vendor.mjs",
     "sync:agent": "node scripts/sync-agent.mjs",
-    "test": "vitest run",
+    "test": "node --input-type=module -e \"import { readdirSync } from 'node:fs'; import { execFileSync } from 'node:child_process'; for (const f of readdirSync('scripts').filter((n) => n.endsWith('.mjs'))) execFileSync(process.execPath, ['--check', 'scripts/' + f], { stdio: 'inherit' });\" && vitest run",
     "test:e2e": "playwright test",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"
