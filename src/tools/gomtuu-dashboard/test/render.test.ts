@@ -842,17 +842,19 @@ describe("effective driving wind", () => {
     const head = computeEffectiveWind({ windSpeedKph: 16.0934, windDirectionDeg: 0, windMode: "true" }, 26.8224, 0);
     expect(head?.headwindMph).toBeCloseTo(10, 1);
     expect(head?.airspeedMph).toBeCloseTo(70, 1);
+    expect(head?.airspeedDirectionDeg).toBeCloseTo(0, 1);
     expect(effectiveWindHtml({ windSpeedKph: 16.0934, windDirectionDeg: 0 }, 26.8224, 0)).toBe(
-      'Airspeed <span class="v">70</span> mph · +10 headwind',
+      'Airspeed <span class="v">70</span> mph, 000° · +10 headwind',
     );
 
-    // Same wind from south (180 deg) -> 10 mph tailwind, 50 mph airspeed
+    // Same wind from south (180 deg) -> 10 mph tailwind, 50 mph airspeed, still coming from 000°
     expect(effectiveWindHtml({ windSpeedKph: 16.0934, windDirectionDeg: 180 }, 26.8224, 0)).toBe(
-      'Airspeed <span class="v">50</span> mph · 10 tailwind',
+      'Airspeed <span class="v">50</span> mph, 000° · 10 tailwind',
     );
 
-    // Pure crosswind from east (90 deg)
+    // Pure crosswind from east (90 deg) while driving north (0 deg) -> airspeed angled ~9° east
     const xwindHtml = effectiveWindHtml({ windSpeedKph: 16.0934, windDirectionDeg: 90 }, 26.8224, 0);
+    expect(xwindHtml).toContain("009°");
     expect(xwindHtml).toContain("0 headwind");
     expect(xwindHtml).toContain("10 xwind");
   });
@@ -862,5 +864,6 @@ describe("effective driving wind", () => {
     const eff = computeEffectiveWind({ windSpeedKph: 112.654, windDirectionDeg: 0, windMode: "apparent" }, 26.8224, 123);
     expect(eff?.airspeedMph).toBeCloseTo(70, 1);
     expect(eff?.headwindMph).toBeCloseTo(10, 1);
+    expect(eff?.airspeedDirectionDeg).toBeCloseTo(123, 1);
   });
 });
