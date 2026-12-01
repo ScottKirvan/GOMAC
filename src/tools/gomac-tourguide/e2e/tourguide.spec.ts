@@ -121,6 +121,11 @@ test.describe("Puka Shell Web UI", () => {
       await expect(page.locator(".bridge-card a")).toHaveCount(0);
       await expect(page.locator(".step-details summary", { hasText: "Thinking" }).first()).toBeVisible();
 
+      const viewportMeta = await page
+        .locator('meta[name="viewport"]')
+        .getAttribute("content");
+      expect(viewportMeta).toContain("interactive-widget=resizes-content");
+
       const layout = await page.evaluate(() => ({
         scrollW: document.documentElement.scrollWidth,
         clientW: document.documentElement.clientWidth,
@@ -128,6 +133,20 @@ test.describe("Puka Shell Web UI", () => {
       }));
       expect(layout.scrollW).toBeLessThanOrEqual(layout.clientW);
       expect(layout.btnH).toBeGreaterThanOrEqual(44);
+
+      // Simulate virtual keyboard opening on mobile (shrinking viewport height).
+      await page.setViewportSize({ width: 390, height: 420 });
+      const kbLayout = await page.evaluate(() => {
+        const inputRect = document.getElementById("prompt-input")!.getBoundingClientRect();
+        const sendRect = document.getElementById("send-btn")!.getBoundingClientRect();
+        return {
+          innerH: window.innerHeight,
+          inputBottom: inputRect.bottom,
+          sendBottom: sendRect.bottom,
+        };
+      });
+      expect(kbLayout.inputBottom).toBeLessThanOrEqual(kbLayout.innerH);
+      expect(kbLayout.sendBottom).toBeLessThanOrEqual(kbLayout.innerH);
 
       await page.click(".chip-btn");
       await expect(page.locator(".msg-assistant", { hasText: "Skill ran!" })).toBeVisible();
