@@ -86,11 +86,15 @@ System-level configuration is owned by the TheFlea session (not GOMAC code PRs):
 1. **System user & directories (must be pre-created):**
    - Create system user `gomac-tourguide` (no login shell).
    - Create `/opt/gomac/tourguide` (readable by `gomac-tourguide`) and any `sudo` rule for `scott` to sync runtime artifacts.
-   - Pre-create `/var/lib/gomac-tourguide/home` (`HOME`, owned by `gomac-tourguide`), `/var/lib/gomac-tourguide/home/.gemini/antigravity-cli/settings.json` (root-owned, mode `0644`, e.g. `{}`), `/var/lib/gomac-tourguide/home/.gemini/config` (with `agents/gomac-tourguide.md`), `/var/lib/gomac-tourguide/workspace` (`TOURGUIDE_WORKSPACE`, owned by `gomac-tourguide`), and `/var/lib/gomac-tourguide/workspace/.gemini` (empty directory owned by `root:root`, mode `0555`, so `agy` cannot create project-level overrides there).
-2. **`agy` CLI auth:** Install `agy` and authenticate once as `gomac-tourguide` with `HOME=/var/lib/gomac-tourguide/home`.
+   - Pre-create `/var/lib/gomac-tourguide/home` (`HOME`, owned by `gomac-tourguide`), `/var/lib/gomac-tourguide/home/.gemini/config` (with `agents/gomac-tourguide.md`), `/var/lib/gomac-tourguide/workspace` (`TOURGUIDE_WORKSPACE`, owned by `gomac-tourguide`), and `/var/lib/gomac-tourguide/workspace/.gemini` (empty directory owned by `root:root`, mode `0555`, so `agy` cannot create project-level overrides there). Do **not** pre-create `settings.json` before sign-in; `agy` writes the trusted-workspace entry into it during sign-in.
+2. **`agy` CLI auth & `settings.json` lockdown:** Install `agy`, authenticate once as `gomac-tourguide` with `HOME=/var/lib/gomac-tourguide/home` (accept the workspace trust prompt so `agy` writes `$HOME/.gemini/antigravity-cli/settings.json`), then lock down `settings.json` so the read-only mount applies:
+   ```bash
+   sudo chown root:gomac-tourguide /var/lib/gomac-tourguide/home/.gemini/antigravity-cli/settings.json
+   sudo chmod 0640 /var/lib/gomac-tourguide/home/.gemini/antigravity-cli/settings.json
+   ```
 3. **Read-only `agy` permission/config paths (mount read-only in `systemd`):**
    Empirical inventory from `agy 1.5.18` (Windows) and `agy 1.5.20` (TheFlea):
-   - `$HOME/.gemini/antigravity-cli/settings.json` — global `agy` settings (**Verified** present in `agy 1.5.18`; overrides `--mode` if set to `always-proceed`). Pre-created root-owned so `ReadOnlyPaths` needs no `-` prefix.
+   - `$HOME/.gemini/antigravity-cli/settings.json` — global `agy` settings (**Verified** present in `agy 1.5.18`; overrides `--mode` if set to `always-proceed`). Created by `agy` sign-in and locked down (`root:gomac-tourguide`, `0640`) so `ReadOnlyPaths` needs no `-` prefix.
    - `$HOME/.gemini/config/` — includes `agents/gomac-tourguide.md` (**Verified** `agy 1.5.18` resolves `--agent` from here), `config.json`, and `mcp_config.json`. Mounting `.gemini/config` read-only is **Verified** safe on `agy 1.5.20` (TheFlea).
    - `$TOURGUIDE_WORKSPACE/.gemini/` — **Verified** on `agy 1.5.18` (Windows) that `cwd/.gemini/config/agents/` is **not** loaded (`unknown agent "local-probe-agent"`). Whether `cwd/.gemini/settings.json` is honored is **Unverified** — pre-create it empty and mount read-only.
 4. **Mosquitto ACL:** Create Mosquitto user `gomac-tourguide` with read-only access to `gps/phone/#`.

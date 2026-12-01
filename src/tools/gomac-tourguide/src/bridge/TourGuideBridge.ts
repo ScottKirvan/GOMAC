@@ -18,7 +18,7 @@ export interface BridgeOptions {
 
 const OVERPASS_ENDPOINTS = [
   "https://overpass-api.de/api/interpreter",
-  "https://overpass.kumi.systems/api/interpreter",
+  "https://overpass.private.coffee/api/interpreter",
 ] as const;
 const TOURGUIDE_VERSION = (() => {
   try {
@@ -31,7 +31,7 @@ const TOURGUIDE_VERSION = (() => {
   }
 })();
 const OVERPASS_USER_AGENT = `gomac-tourguide/${TOURGUIDE_VERSION} (+https://github.com/ScottKirvan/GOMAC)`;
-const DEFAULT_OVERPASS_TIMEOUT_MS = 8_000;
+const DEFAULT_OVERPASS_TIMEOUT_MS = 5_000;
 const DEFAULT_FEATURE_TYPES = ["waterway", "natural", "leisure", "tourism", "place"] as const;
 const CARDINALS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"] as const;
 
@@ -209,75 +209,69 @@ export class TourGuideBridge {
       .join("");
     const overpassQuery = `[out:json][timeout:6];(${clauses});out geom(${s},${w},${n},${e});`;
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.overpassTimeoutMs);
+    let json: { elements?: OverpassElement[] } | null = null;
+    let lastError = "Overpass lookup failed";
 
-    try {
-      let res: Response | null = null;
-      let lastError = "Overpass lookup failed";
-
-      for (let i = 0; i < OVERPASS_ENDPOINTS.length; i += 1) {
-        const endpoint = OVERPASS_ENDPOINTS[i]!;
-        try {
-          const attempt = await this.fetchFn(endpoint, {
-            method: "POST",
-            headers: {
-              "content-type": "application/x-www-form-urlencoded",
-              "user-agent": OVERPASS_USER_AGENT,
-            },
-            body: `data=${encodeURIComponent(overpassQuery)}`,
-            signal: controller.signal,
-          });
-          if (attempt.ok) {
-            res = attempt;
-            break;
-          }
-          lastError = `Overpass HTTP ${attempt.status}`;
-          logWarn("bridge", "Overpass HTTP error", { endpoint, status: attempt.status });
-        } catch (err) {
-          if (controller.signal.aborted) throw err;
-          lastError = err instanceof Error ? err.message : "Overpass lookup failed";
-          logWarn("bridge", "Overpass request failed", { endpoint, error: lastError });
+    for (const endpoint of OVERPASS_ENDPOINTS) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), this.overpassTimeoutMs);
+      try {
+        const attempt = await this.fetchFn(endpoint, {
+          method: "POST",
+          headers: {
+            "content-type": "application/x-www-form-urlencoded",
+            "user-agent": OVERPASS_USER_AGENT,
+          },
+          body: `data=${encodeURIComponent(overpassQuery)}`,
+          signal: controller.signal,
+        });
+        if (attempt.ok) {
+          json = (await attempt.json()) as { elements?: OverpassElement[] };
+          break;
         }
+        lastError = `Overpass HTTP ${attempt.status}`;
+        logWarn("bridge", "Overpass HTTP error", { endpoint, status: attempt.status });
+      } catch (err) {
+        lastError = controller.signal.aborted
+          ? `Overpass request timed out after ${this.overpassTimeoutMs}ms`
+          : err instanceof Error
+            ? err.message
+            : "Overpass lookup failed";
+        logWarn("bridge", "Overpass request failed", { endpoint, error: lastError });
+      } finally {
+        clearTimeout(timer);
       }
-
-      if (!res) {
-        return { query: q.query, ok: false, error: lastError };
-      }
-
-      const json = (await res.json()) as { elements?: OverpassElement[] };
-      const features = (json.elements ?? [])
-        .map((el) => {
-          const name = el.tags?.["name"];
-          if (!name) return null;
-          const pt = nearestPoint(el, lat, lon);
-          if (!pt) return null;
-          const deg = bearingDegrees(lat, lon, pt.lat, pt.lon);
-          return {
-            name,
-            waterway: el.tags?.["waterway"],
-            natural: el.tags?.["natural"],
-            leisure: el.tags?.["leisure"],
-            tourism: el.tags?.["tourism"],
-            place: el.tags?.["place"],
-            distanceMeters: pt.distanceMeters,
-            bearingDeg: deg,
-            bearing: bearingCardinal(deg),
-            lat: pt.lat,
-            lon: pt.lon,
-          };
-        })
-        .filter((f): f is NonNullable<typeof f> => f !== null)
-        .sort((a, b) => a.distanceMeters - b.distanceMeters)
-        .slice(0, 20);
-
-      return { query: q.query, ok: true, data: { features } };
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : "Overpass lookup failed";
-      logWarn("bridge", "Overpass lookup failed", msg);
-      return { query: q.query, ok: false, error: msg };
-    } finally {
-      clearTimeout(timer);
     }
+
+    if (!json) {
+      return { query: q.query, ok: false, error: lastError };
+    }
+
+    const features = (json.elements ?? [])
+      .map((el) => {
+        const name = el.tags?.["name"];
+        if (!name) return null;
+        const pt = nearestPoint(el, lat, lon);
+        if (!pt) return null;
+        const deg = bearingDegrees(lat, lon, pt.lat, pt.lon);
+        return {
+          name,
+          waterway: el.tags?.["waterway"],
+          natural: el.tags?.["natural"],
+          leisure: el.tags?.["leisure"],
+          tourism: el.tags?.["tourism"],
+          place: el.tags?.["place"],
+          distanceMeters: pt.distanceMeters,
+          bearingDeg: deg,
+          bearing: bearingCardinal(deg),
+          lat: pt.lat,
+          lon: pt.lon,
+        };
+      })
+      .filter((f): f is NonNullable<typeof f> => f !== null)
+      .sort((a, b) => a.distanceMeters - b.distanceMeters)
+      .slice(0, 20);
+
+    return { query: q.query, ok: true, data: { features } };
   }
 }

@@ -128,6 +128,55 @@ describe("TourGuideBridge & mode:inject round-trip", () => {
     expect(calls[1]?.userAgent).toBe(calls[0]?.userAgent);
   });
 
+  it("falls back to overpass.private.coffee when the primary endpoint hangs past its timeout", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "gomac-bridge-timeout-"));
+    tempDirs.push(dir);
+
+    const urls: string[] = [];
+    const bridge = new TourGuideBridge({
+      workspaceDir: dir,
+      overpassTimeoutMs: 50,
+      fetchFn: ((url: string | URL | Request, init?: RequestInit) => {
+        urls.push(String(url));
+        if (urls.length === 1) {
+          return new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener(
+              "abort",
+              () => reject(new DOMException("Aborted", "AbortError")),
+              { once: true },
+            );
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            elements: [
+              {
+                type: "node",
+                lat: 39.019,
+                lon: -77.05,
+                tags: { name: "Sligo Creek", waterway: "stream" },
+              },
+            ],
+          }),
+        } as Response);
+      }) as typeof fetch,
+    });
+
+    const mapRes = await bridge.executeQuery({
+      query: "map-lookup",
+      lat: 39.0189,
+      lon: -77.0498,
+    });
+
+    expect(mapRes.ok).toBe(true);
+    expect(urls).toEqual([
+      "https://overpass-api.de/api/interpreter",
+      "https://overpass.private.coffee/api/interpreter",
+    ]);
+  });
+
   it("caps inject loops at 3 rounds and emits the required notice", async () => {
     const dir = mkdtempSync(join(tmpdir(), "gomac-bridge-cap-"));
     tempDirs.push(dir);

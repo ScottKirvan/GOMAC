@@ -82,7 +82,7 @@ const wrapperBin = join(probeDir, "agy-wrapper.sh");
 writeFileSync(
   wrapperBin,
   `#!/bin/sh
-node -e 'const fs=require("fs");fs.appendFileSync(${JSON.stringify(argvLog)}, JSON.stringify(process.argv.slice(1))+"\\n")' "$@"
+node -e 'const fs=require("fs");fs.appendFileSync(${JSON.stringify(argvLog)}, JSON.stringify(process.argv.slice(1))+"\\n")' -- "$@"
 exec ${JSON.stringify(realBinary)} "$@" | tee -a ${JSON.stringify(stdoutLog)}
 `,
   "utf8",
