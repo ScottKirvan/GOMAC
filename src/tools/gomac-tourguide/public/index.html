@@ -13,15 +13,15 @@
       <div class="topbar-title">
         <span class="brand">Puka Shell</span>
         <span id="gps-pill" class="pill pill-muted">GPS: --</span>
-        <span id="status-pill" class="pill pill-online">Online</span>
+        <span id="status-pill" class="pill pill-muted">Connecting…</span>
       </div>
       <div class="topbar-actions">
-        <button id="reset-btn" type="button" class="btn-secondary">Reset</button>
+        <button id="reset-btn" type="button" class="btn-secondary" disabled>Reset</button>
       </div>
     </header>
 
     <div id="disconnected-banner" class="offline-banner hidden" role="status">
-      Disconnected — connect to the tailnet
+      Disconnected — turn on Tailscale, or allow this site to access your local network.
     </div>
     <div id="offline-banner" class="offline-banner hidden" role="status">
       Offline — cloud AI is unreachable. Past chat, skills, and live GPS remain available.
@@ -51,7 +51,7 @@
       <div class="controls-row">
         <label class="control-label">
           <span>Mode</span>
-          <select id="mode-select" aria-label="Permission mode">
+          <select id="mode-select" aria-label="Permission mode" disabled>
             <option value="readonly">Read-only</option>
             <option value="standard" selected>Standard</option>
             <option value="full">Full access</option>
@@ -59,7 +59,7 @@
         </label>
         <label class="control-label">
           <span>Model</span>
-          <select id="model-select" aria-label="Model">
+          <select id="model-select" aria-label="Model" disabled>
             <option value="">Default</option>
           </select>
         </label>
@@ -75,8 +75,9 @@
           rows="2"
           placeholder="Ask Gomtuu anything, or type / for skills..."
           aria-label="Message prompt"
+          disabled
         ></textarea>
-        <button id="send-btn" type="submit" class="btn-primary">Send</button>
+        <button id="send-btn" type="submit" class="btn-primary" disabled>Send</button>
         <button id="stop-btn" type="button" class="btn-danger hidden">Stop</button>
       </form>
     </footer>
