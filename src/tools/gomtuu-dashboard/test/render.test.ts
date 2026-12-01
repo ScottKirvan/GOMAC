@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import ts from "typescript";
 import {
   buildChartSvg,
   compassLabel,
@@ -570,25 +571,34 @@ describe("celsiusToFahrenheit", () => {
   });
 });
 
+function checkJsUndeclared(filePath: string): string[] {
+  const tscBin = join(__dirname, "../node_modules/typescript/bin/tsc");
+  try {
+    execFileSync(
+      process.execPath,
+      [tscBin, "--noEmit", "--allowJs", "--checkJs", "--target", "ES2022", "--module", "ESNext", filePath],
+      { cwd: tmpdir(), encoding: "utf8", stdio: "pipe" },
+    );
+    return [];
+  } catch (err) {
+    const out =
+      err && typeof err === "object" && "stdout" in err
+        ? String((err as { stdout?: unknown }).stdout ?? "")
+        : "";
+    const undeclared = out
+      .split(/\r?\n/)
+      .filter((line) => /error TS(2304|2552):/.test(line));
+    if (undeclared.length === 0 && /error TS5\d+:/.test(out)) {
+      throw new Error(`tsc configuration error:\n${out}`);
+    }
+    return undeclared;
+  }
+}
+
 describe("app.js scope & syntax", () => {
   it("has no undeclared variable references in app.js", () => {
     const filePath = join(__dirname, "../public/app.js");
-    const options: ts.CompilerOptions = {
-      noEmit: true,
-      allowJs: true,
-      checkJs: true,
-      target: ts.ScriptTarget.ES2022,
-      module: ts.ModuleKind.ESNext,
-    };
-    const host = ts.createCompilerHost(options);
-    const prog = ts.createProgram([filePath], options, host);
-    const sf = prog.getSourceFile(filePath);
-    expect(sf).toBeDefined();
-    if (sf) {
-      const diags = prog.getSemanticDiagnostics(sf);
-      const undeclared = diags.filter((d) => d.code === 2304 || d.code === 2552);
-      expect(undeclared.map((d) => d.messageText)).toEqual([]);
-    }
+    expect(checkJsUndeclared(filePath)).toEqual([]);
   });
 
   it("detects missing currentLocation declaration as an error (red/green regression test)", () => {
@@ -598,29 +608,14 @@ describe("app.js scope & syntax", () => {
     const buggySource = source.replace(/let currentLocation;\r?\n/, "");
     expect(buggySource).not.toContain("let currentLocation;");
 
-    const options: ts.CompilerOptions = {
-      noEmit: true,
-      allowJs: true,
-      checkJs: true,
-      target: ts.ScriptTarget.ES2022,
-      module: ts.ModuleKind.ESNext,
-    };
-    const host = ts.createCompilerHost(options);
-    const origGet = host.getSourceFile;
-    host.getSourceFile = (fileName, ...args) => {
-      if (fileName.includes("app.js")) {
-        return ts.createSourceFile(fileName, buggySource, ts.ScriptTarget.Latest, true);
-      }
-      return origGet(fileName, ...args);
-    };
-    const prog = ts.createProgram([filePath], options, host);
-    const sf = prog.getSourceFile(filePath);
-    expect(sf).toBeDefined();
-    if (sf) {
-      const diags = prog.getSemanticDiagnostics(sf);
-      const undeclared = diags.filter((d) => d.code === 2304 || d.code === 2552);
-      const errors = undeclared.map((d) => String(d.messageText));
+    const dir = mkdtempSync(join(tmpdir(), "gomac-render-ts-"));
+    const tempFile = join(dir, "app.js");
+    try {
+      writeFileSync(tempFile, buggySource, "utf8");
+      const errors = checkJsUndeclared(tempFile);
       expect(errors.some((msg) => msg.includes("currentLocation"))).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 
