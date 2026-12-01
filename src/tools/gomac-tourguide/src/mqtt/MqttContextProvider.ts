@@ -17,6 +17,7 @@ export interface PositionSnapshot {
   speedMps?: number;
   courseDeg?: number;
   updatedAt?: number;
+  retained?: boolean;
 }
 
 export interface MqttContextConfig {
@@ -75,8 +76,6 @@ export function applyPositionMessage(
   now = Date.now(),
   retained = false,
 ): boolean {
-  // Retained messages on connect may be hours old; never treat them as a fresh fix.
-  if (retained) return false;
   if (!topic.startsWith(`${prefix}/`)) return false;
   const metric = topic.slice(prefix.length + 1);
   const num = Number(payload);
@@ -105,6 +104,7 @@ export function applyPositionMessage(
       return false;
   }
   pos.updatedAt = now;
+  pos.retained = retained;
   return true;
 }
 
@@ -116,8 +116,9 @@ export function formatLiveContextHeader(
   const date = new Date(now);
   const hasCoords =
     typeof pos.latitude === "number" && typeof pos.longitude === "number";
+  const isRetained = pos.retained === true;
   const ageMs = pos.updatedAt !== undefined ? Math.max(0, now - pos.updatedAt) : undefined;
-  const isFresh = hasCoords && ageMs !== undefined && ageMs <= staleMs;
+  const isFresh = hasCoords && (isRetained || (ageMs !== undefined && ageMs <= staleMs));
 
   if (!isFresh || pos.latitude === undefined || pos.longitude === undefined) {
     const lastFix = pos.updatedAt ? new Date(pos.updatedAt).toISOString() : "none";
@@ -139,6 +140,7 @@ export function formatLiveContextHeader(
   const season = deriveSeason(date, pos.latitude, timeZone);
   const ageSec = Math.round((ageMs ?? 0) / 1000);
   const accPart = pos.accuracyM !== undefined ? `, accuracy: ${Math.round(pos.accuracyM)}m` : "";
+  const agePart = isRetained ? `last known, age unknown${accPart}` : `age: ${ageSec}s${accPart}`;
   const speedKmh = pos.speedMps !== undefined ? pos.speedMps * 3.6 : 0;
   const motion =
     speedKmh < 1.5 ? "Stationary (0.0 km/h)" : `Moving (${speedKmh.toFixed(1)} km/h)`;
@@ -148,7 +150,7 @@ export function formatLiveContextHeader(
   return [
     "[GOMAC LIVE CONTEXT]",
     `Timestamp: ${localTs} (${timeZone}, ${season})`,
-    `GPS: ${pos.latitude.toFixed(4)}, ${pos.longitude.toFixed(4)} (age: ${ageSec}s${accPart})`,
+    `GPS: ${pos.latitude.toFixed(4)}, ${pos.longitude.toFixed(4)} (${agePart})`,
     `Motion: ${motion}${heading}`,
   ].join("\n");
 }

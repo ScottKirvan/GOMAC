@@ -22,10 +22,18 @@ export interface ExtractResult {
   queries: GomacQuery[];
 }
 
-export function extractGomacDirectives(text: string): ExtractResult {
+export interface ExtractOptions {
+  logMalformed?: boolean;
+}
+
+export function extractGomacDirectives(
+  text: string,
+  options?: ExtractOptions,
+): ExtractResult {
   const actions: GomacAction[] = [];
   const queries: GomacQuery[] = [];
   const kept: string[] = [];
+  const logMalformed = options?.logMalformed !== false;
 
   for (const line of text.split(/\r?\n/)) {
     if (line.startsWith(GOMAC_PREFIX)) {
@@ -38,7 +46,9 @@ export function extractGomacDirectives(text: string): ExtractResult {
           queries.push(parsed as GomacQuery);
         }
       } catch {
-        logWarn("bridge", "Malformed @@GOMAC line", line.slice(0, 120));
+        if (logMalformed) {
+          logWarn("bridge", "Malformed @@GOMAC line", line.slice(0, 120));
+        }
       }
     } else {
       kept.push(line);
