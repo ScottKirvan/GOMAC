@@ -49,7 +49,7 @@ if (input.includes("AUTH_FAIL")) {
       step_index: 1,
       step_type: "agent_response",
       state: "DONE",
-      text_delta: 'Hello <script>window.__xss=true</script> **River**\\n@@GOMAC {"action":"show-place-card","name":"Dive Bar","url":"javascript:alert(1)","summary":"Cash only"}'
+      text_delta: 'Hello <script>window.__xss=true</script> **River** [info](https://example.com)\\n@@GOMAC {"action":"show-place-card","name":"Dive Bar","url":"javascript:alert(1)","summary":"Cash only"}'
     }
   }));
   console.log(JSON.stringify({ event: "result", result: { status: "SUCCESS", conversation_id: "conv-e2e" } }));
@@ -133,6 +133,10 @@ test.describe("Puka Shell Web UI", () => {
       expect(JSON.parse(msgReq.postData() ?? "{}").audioEnabled).toBe(true);
 
       await expect(page.locator(".msg-assistant strong", { hasText: "River" })).toBeVisible();
+      const linkColorDark = await page
+        .locator('.msg-assistant .msg-body a', { hasText: "info" })
+        .evaluate((el) => getComputedStyle(el).color);
+      expect(linkColorDark).toBe("rgb(113, 183, 255)");
       const xssFlag = await page.evaluate(() => (window as unknown as { __xss?: boolean }).__xss);
       expect(xssFlag).toBeUndefined();
 
