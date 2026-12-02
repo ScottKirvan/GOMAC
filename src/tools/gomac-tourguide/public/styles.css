@@ -20,6 +20,12 @@ body {
   --danger: var(--text-error, #ff9492);
 }
 
+body.theme-light {
+  --accent-btn-text: #ffffff;
+  --btn-secondary-bg: var(--background-primary-alt, #f6f8fa);
+  --btn-secondary-hover: var(--background-modifier-hover, #eaeef2);
+}
+
 * {
   box-sizing: border-box;
 }
