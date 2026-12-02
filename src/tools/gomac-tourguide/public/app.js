@@ -41,6 +41,7 @@
   const paramCancel = document.getElementById("param-cancel");
   const modeSelect = document.getElementById("mode-select");
   const modelSelect = document.getElementById("model-select");
+  const themeSelect = document.getElementById("theme-select");
   const audioToggle = document.getElementById("audio-toggle");
   const composer = document.getElementById("composer");
   const slashBtn = document.getElementById("slash-btn");
@@ -95,6 +96,33 @@
   audioToggle.checked = localStorage.getItem(AUDIO_KEY) === "true";
   audioToggle.addEventListener("change", () => {
     localStorage.setItem(AUDIO_KEY, String(audioToggle.checked));
+  });
+
+  const THEME_KEY = "gomac_theme";
+  const lightMedia = window.matchMedia
+    ? window.matchMedia("(prefers-color-scheme: light)")
+    : null;
+  function applyTheme(pref) {
+    const resolved =
+      pref === "light" || pref === "dark"
+        ? pref
+        : lightMedia?.matches
+          ? "light"
+          : "dark";
+    document.body.classList.toggle("theme-light", resolved === "light");
+    document.body.classList.toggle("theme-dark", resolved !== "light");
+  }
+  const savedTheme = localStorage.getItem(THEME_KEY) || "auto";
+  if (themeSelect) {
+    themeSelect.value = savedTheme;
+    themeSelect.addEventListener("change", () => {
+      localStorage.setItem(THEME_KEY, themeSelect.value);
+      applyTheme(themeSelect.value);
+    });
+  }
+  applyTheme(savedTheme);
+  lightMedia?.addEventListener("change", () => {
+    if ((themeSelect?.value || "auto") === "auto") applyTheme("auto");
   });
 
   function syncViewportHeight() {

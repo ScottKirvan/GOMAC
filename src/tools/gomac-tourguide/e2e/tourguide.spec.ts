@@ -110,10 +110,19 @@ test.describe("Puka Shell Web UI", () => {
       await expect(page.locator("#audio-toggle")).not.toBeChecked();
       await page.check("#audio-toggle");
 
-      // Default theme is GitHubDHC Obsidian stylesheet (.theme-dark -> #010409).
+      // Auto follows OS colorScheme, and #theme-select switches between GitHubDHC dark & light.
+      await page.emulateMedia({ colorScheme: "dark" });
       await expect(page.locator("body")).toHaveClass(/theme-dark/);
       const bgColor = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
       expect(bgColor).toBe("rgb(1, 4, 9)");
+
+      // Switching theme selector to light applies GitHubDHC .theme-light (#ffffff) and persists.
+      await page.selectOption("#theme-select", "light");
+      await expect(page.locator("body")).toHaveClass(/theme-light/);
+      const lightBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+      expect(lightBg).toBe("rgb(255, 255, 255)");
+      await page.selectOption("#theme-select", "dark");
+      await expect(page.locator("body")).toHaveClass(/theme-dark/);
 
       const msgReqPromise = page.waitForRequest(
         (req) => req.url().endsWith("/api/chat/message") && req.method() === "POST",
@@ -305,7 +314,9 @@ test.describe("Puka Shell Web UI", () => {
       await expect(page.locator("#chat-stream .msg")).toHaveCount(0);
 
       const storageKeys = await page.evaluate(() => Object.keys(localStorage));
-      expect(storageKeys.filter((k) => k !== "gomac_audio_enabled")).toEqual([]);
+      expect(
+        storageKeys.filter((k) => k !== "gomac_audio_enabled" && k !== "gomac_theme"),
+      ).toEqual([]);
 
       // 2. Live API on a different origin -> full cross-origin chat flow works.
       const bound = await srv.start();
