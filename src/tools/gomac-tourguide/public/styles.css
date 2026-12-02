@@ -1,14 +1,23 @@
-:root {
-  --bg: #0f1419;
-  --surface: #182028;
-  --surface-2: #212b36;
-  --border: #2d3a48;
-  --text: #e8eef4;
-  --muted: #93a4b7;
-  --accent: #38bdf8;
-  --ok: #22c55e;
-  --warn: #f59e0b;
-  --danger: #ef4444;
+/*
+ * Puka Shell layout & component styles built on Obsidian's theme CSS variables
+ * (default theme: ./themes/github-dhc.css, matching BojuBot's Obsidian styling model).
+ */
+body {
+  --bg: var(--background-primary, #010409);
+  --surface: var(--background-primary-alt, #151b23);
+  --surface-2: var(--background-secondary-alt, #010409);
+  --border: var(--background-modifier-border, #b7bdc8);
+  --text: var(--text-normal, #ffffff);
+  --muted: var(--text-muted, #b7bdc8);
+  --accent: var(--color-blue, #71b7ff);
+  --accent-btn: var(--interactive-accent, #9ea7b3);
+  --accent-btn-hover: var(--interactive-accent-hover, #d1d9e0);
+  --accent-btn-text: var(--text-on-accent, #000000);
+  --btn-secondary-bg: var(--interactive-normal, #3d444d);
+  --btn-secondary-hover: var(--interactive-hover, #7a828e);
+  --ok: var(--text-success, #2bd853);
+  --warn: var(--color-yellow, #f0b72f);
+  --danger: var(--text-error, #ff9492);
 }
 
 * {
@@ -21,7 +30,7 @@ html, body {
   height: 100%;
   background: var(--bg);
   color: var(--text);
-  font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  font-family: var(--font-interface-theme, system-ui, -apple-system, Segoe UI, Roboto, sans-serif);
   font-size: 16px;
 }
 
@@ -68,16 +77,16 @@ html, body {
   font-weight: 600;
 }
 
-.pill-muted { background: var(--surface-2); color: var(--muted); }
-.pill-online { background: rgba(34, 197, 94, 0.16); color: var(--ok); }
-.pill-offline { background: rgba(239, 68, 68, 0.18); color: var(--danger); }
+.pill-muted { background: var(--surface); color: var(--muted); border: 1px solid var(--border); }
+.pill-online { background: rgba(var(--color-green-rgb, 43, 216, 83), 0.16); color: var(--ok); }
+.pill-offline { background: rgba(var(--color-red-rgb, 255, 148, 146), 0.18); color: var(--danger); }
 
 .offline-banner {
-  background: rgba(239, 68, 68, 0.18);
-  color: #fecaca;
+  background: rgba(var(--color-red-rgb, 255, 148, 146), 0.18);
+  color: var(--danger);
   padding: 10px 12px;
   font-size: 0.9rem;
-  border-bottom: 1px solid rgba(239, 68, 68, 0.4);
+  border-bottom: 1px solid rgba(var(--color-red-rgb, 255, 148, 146), 0.45);
 }
 
 .hidden {
@@ -104,8 +113,9 @@ html, body {
 
 .msg-user {
   align-self: flex-end;
-  background: #1e3a5f;
-  color: #f8fafc;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--accent);
 }
 
 .msg-assistant {
@@ -190,11 +200,11 @@ html, body {
 .msg-system.usage-card {
   align-self: stretch;
   max-width: 100%;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-monospace-theme, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
   font-size: 0.85rem;
   white-space: pre-wrap;
   color: var(--text);
-  background: var(--surface-2);
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 10px 12px;
@@ -251,7 +261,7 @@ html, body {
 }
 
 .slash-item:active, .slash-item:focus-visible, .slash-item-highlighted {
-  background: var(--surface);
+  background: var(--background-modifier-hover, var(--surface));
 }
 
 .slash-item-name {
@@ -332,9 +342,11 @@ button {
   cursor: pointer;
 }
 
-.btn-primary { background: var(--accent); color: #0b1120; }
-.btn-secondary { background: var(--surface-2); color: var(--text); border-color: var(--border); }
-.btn-danger { background: var(--danger); color: #fff; }
+.btn-primary { background: var(--accent-btn); color: var(--accent-btn-text); }
+.btn-primary:hover:not(:disabled) { background: var(--accent-btn-hover); }
+.btn-secondary { background: var(--btn-secondary-bg); color: var(--text); border-color: var(--border); }
+.btn-secondary:hover:not(:disabled) { background: var(--btn-secondary-hover); }
+.btn-danger { background: var(--danger); color: var(--accent-btn-text); }
 .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .param-form {

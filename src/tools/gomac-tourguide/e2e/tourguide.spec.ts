@@ -110,6 +110,11 @@ test.describe("Puka Shell Web UI", () => {
       await expect(page.locator("#audio-toggle")).not.toBeChecked();
       await page.check("#audio-toggle");
 
+      // Default theme is GitHubDHC Obsidian stylesheet (.theme-dark -> #010409).
+      await expect(page.locator("body")).toHaveClass(/theme-dark/);
+      const bgColor = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+      expect(bgColor).toBe("rgb(1, 4, 9)");
+
       const msgReqPromise = page.waitForRequest(
         (req) => req.url().endsWith("/api/chat/message") && req.method() === "POST",
       );
