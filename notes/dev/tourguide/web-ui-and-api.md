@@ -6,7 +6,7 @@
 
 ## 1. Web UI Design (Phone-First Continuous Chat)
 
-The frontend is static HTML/CSS/JS in `public/` (with `marked`, `DOMPurify`, and `leaflet` bundled locally — zero external CDN dependency) and provides a **single continuous chat panel** shared across anyone on the tailnet (Scott and Wendy). Visual implementation requires a rendered mockup approved by the navigator before shipping (per `CLAUDE.md` rule 11).
+The frontend is static HTML/CSS/JS in `public/` (with `marked`, `DOMPurify`, and `leaflet` bundled locally — zero external CDN dependency) and provides a **single continuous chat panel** shared across anyone on the tailnet (Scott and Wendy). It follows `BojuBot`'s Obsidian stylesheet model (`styles.css` consumes standard Obsidian theme CSS variables such as `--background-primary`, `--text-normal`, `--background-modifier-border`, and `--interactive-accent`), with **GitHubDHC** (`public/themes/github-dhc.css`, `body.theme-dark`) as the default theme. Visual implementation requires a rendered mockup approved by the navigator before shipping (per `CLAUDE.md` rule 11).
 
 ### Hosting: Same Service/Client Model as the Dashboard
 - **Primary entry point:** GitHub Pages at `https://www.scottkirvan.com/GOMAC/tourguide/`, published the same way as `gomtuu-dashboard` (a `docs/public/tourguide` symlink to the package's `public/`, deployed by the docs workflow). The Pages copy must include the bundled `marked`, `DOMPurify`, and `leaflet` files; it may not fall back to a CDN.
