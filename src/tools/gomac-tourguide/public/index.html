@@ -11,9 +11,8 @@
 <body class="theme-dark">
   <div class="app">
     <header class="topbar">
+      <h1 class="sr-only">Session</h1>
       <div class="topbar-left">
-        <h1 class="brand">Tour Guide</h1>
-        <span id="gps-pill" class="status-badge">GPS: --</span>
         <span id="status-pill" class="status-badge status-muted">Connecting…</span>
       </div>
       <div class="topbar-spacer"></div>
@@ -25,25 +24,37 @@
           <svg class="icon-audio-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>
           <svg class="icon-audio-on hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
         </button>
-        <button id="theme-btn" type="button" class="icon-btn" aria-label="Theme" aria-haspopup="menu" aria-expanded="false" title="Theme (Auto / Dark / Light)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
-        </button>
         <button id="help-btn" type="button" class="icon-btn" aria-label="Help & resources" title="Help & resources">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
+        </button>
+        <button id="settings-btn" type="button" class="icon-btn" aria-label="Settings" title="Settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
         </button>
       </div>
     </header>
 
-    <div id="theme-popover" class="bojubot-popover hidden" role="menu" aria-label="Theme">
-      <button type="button" class="popover-row" role="menuitemradio" data-theme="auto">
-        <span class="popover-row-text"><span class="popover-row-label">Auto</span><span class="popover-row-desc">Follow system appearance</span></span>
-      </button>
-      <button type="button" class="popover-row" role="menuitemradio" data-theme="dark">
-        <span class="popover-row-text"><span class="popover-row-label">Dark</span><span class="popover-row-desc">GitHub Dark High Contrast</span></span>
-      </button>
-      <button type="button" class="popover-row" role="menuitemradio" data-theme="light">
-        <span class="popover-row-text"><span class="popover-row-label">Light</span><span class="popover-row-desc">GitHub Light</span></span>
-      </button>
+    <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <div class="modal-dialog">
+        <div class="modal-header">
+          <h2 id="settings-title" class="modal-title">Settings</h2>
+          <button id="settings-close" type="button" class="icon-btn" aria-label="Close settings" title="Close">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+          </button>
+        </div>
+        <div class="modal-body">
+          <div class="setting-row">
+            <div class="setting-info">
+              <label for="theme-select" class="setting-name">Theme</label>
+              <div class="setting-desc">Choose Auto, Dark, or Light appearance</div>
+            </div>
+            <select id="theme-select" class="setting-select">
+              <option value="auto">Auto</option>
+              <option value="dark">Dark</option>
+              <option value="light">Light</option>
+            </select>
+          </div>
+        </div>
+      </div>
     </div>
 
     <div id="disconnected-banner" class="offline-banner hidden" role="status">
@@ -104,14 +115,12 @@
         </div>
       </form>
 
-      <div id="skill-chips" class="skill-chips"></div>
-
       <form id="composer" class="composer">
         <textarea
           id="prompt-input"
           class="prompt-input"
           rows="2"
-          placeholder="Ask Tour Guide…"
+          placeholder="Ask anything…"
           aria-label="Message prompt"
           disabled
         ></textarea>

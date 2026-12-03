@@ -27,17 +27,17 @@
   }
 
   const chatStream = document.getElementById("chat-stream");
-  const gpsPill = document.getElementById("gps-pill");
   const statusPill = document.getElementById("status-pill");
   const disconnectedBanner = document.getElementById("disconnected-banner");
   const offlineBanner = document.getElementById("offline-banner");
   const authBanner = document.getElementById("auth-banner");
   const resetBtn = document.getElementById("reset-btn");
   const audioToggleBtn = document.getElementById("audio-toggle-btn");
-  const themeBtn = document.getElementById("theme-btn");
-  const themePopover = document.getElementById("theme-popover");
   const helpBtn = document.getElementById("help-btn");
-  const skillChips = document.getElementById("skill-chips");
+  const settingsBtn = document.getElementById("settings-btn");
+  const settingsModal = document.getElementById("settings-modal");
+  const settingsClose = document.getElementById("settings-close");
+  const themeSelect = document.getElementById("theme-select");
   const slashMenu = document.getElementById("slash-menu");
   const paramForm = document.getElementById("param-form");
   const paramTitle = document.getElementById("param-title");
@@ -128,15 +128,32 @@
           : "dark";
     document.body.classList.toggle("theme-light", resolved === "light");
     document.body.classList.toggle("theme-dark", resolved !== "light");
-    for (const row of themePopover.querySelectorAll("[data-theme]")) {
-      const active = row.dataset.theme === pref;
-      row.classList.toggle("is-active", active);
-      row.setAttribute("aria-checked", String(active));
-    }
+    if (themeSelect) themeSelect.value = pref;
   }
   applyTheme(themePref);
+  if (themeSelect) {
+    themeSelect.addEventListener("change", () => {
+      themePref = themeSelect.value || "auto";
+      localStorage.setItem(THEME_KEY, themePref);
+      applyTheme(themePref);
+    });
+  }
   lightMedia?.addEventListener("change", () => {
     if (themePref === "auto") applyTheme("auto");
+  });
+
+  function openSettingsModal() {
+    closePopovers();
+    settingsModal.classList.remove("hidden");
+    themeSelect?.focus();
+  }
+  function closeSettingsModal() {
+    settingsModal.classList.add("hidden");
+  }
+  settingsBtn.addEventListener("click", openSettingsModal);
+  settingsClose.addEventListener("click", closeSettingsModal);
+  settingsModal.addEventListener("click", (e) => {
+    if (e.target === settingsModal) closeSettingsModal();
   });
 
   const MODE_LABELS = {
@@ -211,7 +228,6 @@
   renderModelPopover();
 
   const ALL_POPOVERS = [
-    [themeBtn, themePopover],
     [modeBtn, modePopover],
     [modelBtn, modelPopover],
   ];
@@ -239,10 +255,6 @@
       popoverEl.style.top = `${top}px`;
     }
   }
-  themeBtn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    togglePopover(themeBtn, themePopover, false);
-  });
   modeBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     if (modeBtn.disabled) return;
@@ -253,14 +265,6 @@
     if (modelBtn.disabled) return;
     togglePopover(modelBtn, modelPopover, true);
   });
-  for (const row of themePopover.querySelectorAll("[data-theme]")) {
-    row.addEventListener("click", () => {
-      themePref = row.dataset.theme || "auto";
-      localStorage.setItem(THEME_KEY, themePref);
-      applyTheme(themePref);
-      closePopovers();
-    });
-  }
   for (const row of modePopover.querySelectorAll("[data-mode]")) {
     row.addEventListener("click", async () => {
       const mode = row.dataset.mode || "standard";
@@ -279,14 +283,17 @@
   }
   helpBtn.addEventListener("click", () => {
     const target = RAW_API_BASE || "same-origin";
-    showToast(`GOMAC Tour Guide v${appVersion} (${target}) — ${skills.length} skills loaded`, 6000);
+    showToast(`GOMAC v${appVersion} (${target}) — ${skills.length} skills loaded`, 6000);
   });
   document.addEventListener("click", (e) => {
     if (ALL_POPOVERS.some(([btn, pop]) => btn.contains(e.target) || pop.contains(e.target))) return;
     closePopovers();
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") closePopovers();
+    if (e.key === "Escape") {
+      closePopovers();
+      closeSettingsModal();
+    }
   });
 
   function syncViewportHeight() {
@@ -367,9 +374,7 @@
     offlineBanner.classList.add("hidden");
     authBanner.classList.add("hidden");
 
-    gpsPill.textContent = "GPS: --";
     chatStream.innerHTML = "";
-    skillChips.innerHTML = "";
     closeSlashMenu();
     closePopovers();
     skills = [];
@@ -406,12 +411,6 @@
     statusPill.className = `status-badge ${isOnline ? "status-online" : "status-offline"}`;
     offlineBanner.classList.toggle("hidden", isOnline);
     authBanner.classList.toggle("hidden", agyAuth !== "failed");
-
-    if (status.gps && typeof status.gps.latitude === "number" && !status.gps.stale) {
-      gpsPill.textContent = `GPS: ${status.gps.latitude.toFixed(3)}, ${status.gps.longitude.toFixed(3)}`;
-    } else {
-      gpsPill.textContent = "GPS: --";
-    }
 
     if (status.permissionMode) syncModeUi(status.permissionMode);
     if (status.activeModel !== undefined) syncModelUi(status.activeModel || "");
@@ -567,7 +566,7 @@
     header.className = "welcome-header";
     const title = document.createElement("span");
     title.className = "welcome-title";
-    title.textContent = "Tour Guide";
+    title.textContent = "GOMAC";
     const ver = document.createElement("span");
     ver.className = "welcome-version";
     ver.textContent = `v${appVersion}`;
@@ -684,15 +683,6 @@
     if (!res.ok) return;
     const data = await res.json();
     skills = data.skills || [];
-    skillChips.innerHTML = "";
-    for (const skill of skills.filter((s) => s.autorun)) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "chip-btn";
-      btn.textContent = `/${skill.name}`;
-      btn.addEventListener("click", () => triggerSkill(skill));
-      skillChips.appendChild(btn);
-    }
   }
 
   async function loadModels() {
@@ -987,10 +977,9 @@
       {
         category: "Context",
         name: "Open settings",
-        description: "Stub: open settings",
+        description: "Open settings",
         action: () => {
-          togglePopover(modeBtn, modePopover, true);
-          showToast("Mode, Model, Audio, and Theme are in the icon bars.");
+          openSettingsModal();
         },
       },
       {
