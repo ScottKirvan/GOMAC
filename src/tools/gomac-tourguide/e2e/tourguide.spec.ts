@@ -119,14 +119,16 @@ test.describe("GOMAC Tour Guide Web UI", () => {
       const bgColor = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
       expect(bgColor).toBe("rgb(1, 4, 9)");
 
-      // Switching theme popover to light applies GitHubDHC .theme-light (#ffffff) and persists.
-      await page.click("#theme-btn");
-      await page.click('#theme-popover [data-theme="light"]');
+      // Switching theme in Settings modal applies GitHubDHC .theme-light (#ffffff) and persists.
+      await page.click("#settings-btn");
+      await page.selectOption("#theme-select", "light");
+      await page.click("#settings-close");
       await expect(page.locator("body")).toHaveClass(/theme-light/);
       const lightBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
       expect(lightBg).toBe("rgb(255, 255, 255)");
-      await page.click("#theme-btn");
-      await page.click('#theme-popover [data-theme="dark"]');
+      await page.click("#settings-btn");
+      await page.selectOption("#theme-select", "dark");
+      await page.click("#settings-close");
       await expect(page.locator("body")).toHaveClass(/theme-dark/);
 
       const msgReqPromise = page.waitForRequest(
@@ -174,7 +176,8 @@ test.describe("GOMAC Tour Guide Web UI", () => {
         })
         .toBe(true);
 
-      await page.click(".chip-btn");
+      await page.click("#slash-btn");
+      await page.click('#slash-menu .slash-item:has(.slash-item-name:text-is("/around-me"))');
       await expect(page.locator(".msg-assistant", { hasText: "Skill ran!" })).toBeVisible();
       await expect(page.locator(".leaflet-container")).toBeVisible();
       const markerImg = page.locator(".leaflet-marker-icon");
@@ -315,7 +318,6 @@ test.describe("GOMAC Tour Guide Web UI", () => {
         "Disconnected — turn on Tailscale, or allow this site to access your local network.",
       );
       await expect(page.locator("#status-pill")).toHaveText("Disconnected");
-      await expect(page.locator("#gps-pill")).toHaveText("GPS: --");
       await expect(page.locator("#prompt-input")).toBeDisabled();
       await expect(page.locator("#send-btn")).toBeDisabled();
       await expect(page.locator("#chat-stream .msg")).toHaveCount(0);
@@ -677,8 +679,9 @@ test.describe("GOMAC Tour Guide Web UI", () => {
       await expect(page.locator("#slash-menu")).toBeVisible();
 
       for (const theme of ["dark", "light"] as const) {
-        await page.click("#theme-btn");
-        await page.click(`#theme-popover [data-theme="${theme}"]`);
+        await page.click("#settings-btn");
+        await page.selectOption("#theme-select", theme);
+        await page.click("#settings-close");
         await expect(page.locator("body")).toHaveClass(new RegExp(`theme-${theme}`));
         const results = await new AxeBuilder({ page }).analyze();
         expect(results.violations, `axe violations in ${theme} mode`).toEqual([]);
