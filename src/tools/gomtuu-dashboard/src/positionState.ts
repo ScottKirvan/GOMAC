@@ -1,3 +1,4 @@
+import { ellipsoidToMslMeters } from "./geoid.js";
 import type { PositionState } from "./types.js";
 
 /**
@@ -25,11 +26,14 @@ function toNumber(value: string): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
+const rawAltitudes = new WeakMap<PositionState, number>();
+
 export function handlePositionMessage(
   state: PositionState,
   topic: string,
   payload: string,
   now: number = Date.now(),
+  options: { geoidCorrection?: boolean } = {},
 ): void {
   const metric = parsePositionTopic(topic);
   if (!metric) {
@@ -48,7 +52,7 @@ export function handlePositionMessage(
       if (num !== undefined) state.accuracyM = num;
       break;
     case "altitude_m":
-      if (num !== undefined) state.altitudeM = num;
+      if (num !== undefined) rawAltitudes.set(state, num);
       break;
     case "speed_mps":
       if (num !== undefined) state.speedMps = num;
@@ -58,6 +62,16 @@ export function handlePositionMessage(
       break;
     default:
       return;
+  }
+
+  const rawAlt = rawAltitudes.get(state);
+  if (rawAlt !== undefined) {
+    state.altitudeM =
+      options.geoidCorrection !== false &&
+      state.latitude !== undefined &&
+      state.longitude !== undefined
+        ? ellipsoidToMslMeters(rawAlt, state.latitude, state.longitude)
+        : rawAlt;
   }
 
   state.updatedAt = now;
