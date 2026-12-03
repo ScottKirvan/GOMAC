@@ -1,0 +1,47 @@
+name: Tour Guide QA
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/tools/gomac-tourguide/**'
+      - '.github/workflows/tourguide-qa.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tourguide-qa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/tools/gomac-tourguide
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: src/tools/gomac-tourguide/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck & build
+        run: npm run typecheck && npm run build
+
+      - name: Unit & integration tests
+        run: npm test
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: E2E & axe-core accessibility audit (dark + light)
+        run: npm run test:e2e
