@@ -127,10 +127,15 @@
 
   function syncViewportHeight() {
     if (!window.visualViewport) return;
-    document.documentElement.style.setProperty("--vvh", `${window.visualViewport.height}px`);
+    if (window.visualViewport.height < window.innerHeight) {
+      document.documentElement.style.setProperty("--vvh", `${window.visualViewport.height}px`);
+    } else {
+      document.documentElement.style.removeProperty("--vvh");
+    }
   }
   if (window.visualViewport) {
     syncViewportHeight();
+    window.addEventListener("resize", syncViewportHeight);
     window.visualViewport.addEventListener("resize", syncViewportHeight);
     window.visualViewport.addEventListener("scroll", syncViewportHeight);
   }

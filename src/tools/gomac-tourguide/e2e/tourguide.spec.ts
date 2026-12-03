@@ -160,17 +160,15 @@ test.describe("GOMAC Tour Guide Web UI", () => {
 
       // Simulate virtual keyboard opening on mobile (shrinking viewport height).
       await page.setViewportSize({ width: 390, height: 420 });
-      const kbLayout = await page.evaluate(() => {
-        const inputRect = document.getElementById("prompt-input")!.getBoundingClientRect();
-        const sendRect = document.getElementById("send-btn")!.getBoundingClientRect();
-        return {
-          innerH: window.innerHeight,
-          inputBottom: inputRect.bottom,
-          sendBottom: sendRect.bottom,
-        };
-      });
-      expect(kbLayout.inputBottom).toBeLessThanOrEqual(kbLayout.innerH);
-      expect(kbLayout.sendBottom).toBeLessThanOrEqual(kbLayout.innerH);
+      await expect
+        .poll(async () => {
+          return page.evaluate(() => {
+            const inputRect = document.getElementById("prompt-input")!.getBoundingClientRect();
+            const sendRect = document.getElementById("send-btn")!.getBoundingClientRect();
+            return inputRect.bottom <= window.innerHeight && sendRect.bottom <= window.innerHeight;
+          });
+        })
+        .toBe(true);
 
       await page.click(".chip-btn");
       await expect(page.locator(".msg-assistant", { hasText: "Skill ran!" })).toBeVisible();
