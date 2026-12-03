@@ -63,7 +63,7 @@ if (input.includes("AUTH_FAIL")) {
   return shPath;
 }
 
-test.describe("Puka Shell Web UI", () => {
+test.describe("GOMAC Tour Guide Web UI", () => {
   test("sanitizes XSS, persists audio toggle, shows auth banner separately from offline, and renders passive history", async ({
     page,
   }) => {
@@ -572,7 +572,7 @@ test.describe("Puka Shell Web UI", () => {
       await page.fill("#prompt-input", "/help");
       await expect(page.locator("#slash-menu .slash-item-name", { hasText: /^Help$/ })).toBeVisible();
       await page.click('#slash-menu .slash-item:has(.slash-item-name:text-is("Help"))');
-      await expect(page.locator("#toast-area")).toContainText("Puka Shell");
+      await expect(page.locator("#toast-area")).toContainText("GOMAC Tour Guide");
 
       // Button mode opens dedicated search box, shows empty state, and supports keyboard selection.
       await page.click("#slash-btn");
@@ -613,10 +613,10 @@ test.describe("Puka Shell Web UI", () => {
       await page.click('#slash-menu .slash-item:has(.slash-item-name:text-is("Copy conversation"))');
       await expect(page.locator("#toast-area")).toContainText("Conversation exported to clipboard");
       const copiedConvo = await page.evaluate(() => navigator.clipboard.readText());
-      expect(copiedConvo).toContain("# Puka Shell Conversation");
+      expect(copiedConvo).toContain("# GOMAC Tour Guide Conversation");
       expect(copiedConvo).toContain("## User");
       expect(copiedConvo).toContain("River check");
-      expect(copiedConvo).toContain("## Puka Shell");
+      expect(copiedConvo).toContain("## Tour Guide");
     } finally {
       await srv.close();
       rmSync(dir, { recursive: true, force: true });

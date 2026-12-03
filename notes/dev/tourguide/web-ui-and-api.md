@@ -22,7 +22,7 @@ The frontend is static HTML/CSS/JS in `public/` (with `marked`, `DOMPurify`, and
 ### Phone-First Layout & Ergonomics
 - **Single-Column Responsive Chat:** Designed primarily for mobile portrait screens, scaling cleanly to tablet/desktop. All interactive controls use ≥44px tap targets, with **no hover-only** information or actions.
 - **Header Bar:**
-  - Title (*Puka Shell*), live **GPS / Location pill** (from MQTT), and **Online / Offline status pill** (prominent offline banner when upstream cloud AI is unreachable).
+  - Title (*Tour Guide*), live **GPS / Location pill** (from MQTT), and **Online / Offline status pill** (prominent offline banner when upstream cloud AI is unreachable).
   - **Reset Context** button (archives current transcript and starts a fresh `agy` `conversation_id`).
 - **Message Stream:**
   - Continuous user/assistant bubbles; assistant Markdown is parsed by `marked` and sanitized by `DOMPurify`.

@@ -565,12 +565,12 @@
       showToast("No conversation to export");
       return;
     }
-    let markdown = "# Puka Shell Conversation\n\n";
+    let markdown = "# GOMAC Tour Guide Conversation\n\n";
     msgs.forEach((msgEl) => {
       const role = msgEl.classList.contains("msg-user")
         ? "User"
         : msgEl.classList.contains("msg-assistant")
-          ? "Puka Shell"
+          ? "Tour Guide"
           : "System";
       const content = msgEl.dataset.markdown ?? msgEl.textContent ?? "";
       markdown += `## ${role}\n\n${content}\n\n`;
@@ -697,18 +697,18 @@
               `messages: ${turns.length}`,
               "---",
               "",
-              "# Puka Shell Session",
+              "# GOMAC Tour Guide Session",
               "",
             ];
             for (const t of turns) {
-              const label = t.role === "user" ? "User" : "Puka Shell";
+              const label = t.role === "user" ? "User" : "Tour Guide";
               lines.push(`**${label}:**`, String(t.content || "").trim(), "");
             }
             const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
             const url = URL.createObjectURL(blob);
             const a = document.createElement("a");
             a.href = url;
-            a.download = `puka-shell-session-${dateStr}.md`;
+            a.download = `tourguide-session-${dateStr}.md`;
             a.click();
             URL.revokeObjectURL(url);
             showToast("Session exported");
@@ -802,7 +802,7 @@
         action: () => {
           const target = RAW_API_BASE || "same-origin";
           showToast(
-            `Puka Shell v${appVersion} (${target}) — ${skills.length} skills loaded`,
+            `GOMAC Tour Guide v${appVersion} (${target}) — ${skills.length} skills loaded`,
             6000,
           );
         },
