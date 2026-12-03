@@ -11,15 +11,40 @@
 <body class="theme-dark">
   <div class="app">
     <header class="topbar">
-      <div class="topbar-title">
+      <div class="topbar-left">
         <h1 class="brand">Tour Guide</h1>
-        <span id="gps-pill" class="pill pill-muted">GPS: --</span>
-        <span id="status-pill" class="pill pill-muted">Connecting…</span>
+        <span id="gps-pill" class="status-badge">GPS: --</span>
+        <span id="status-pill" class="status-badge status-muted">Connecting…</span>
       </div>
-      <div class="topbar-actions">
-        <button id="reset-btn" type="button" class="btn-secondary" disabled>Reset</button>
+      <div class="topbar-spacer"></div>
+      <div class="topbar-right">
+        <button id="reset-btn" type="button" class="icon-btn" aria-label="New session" title="New session" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 7v6"/><path d="M9 10h6"/></svg>
+        </button>
+        <button id="audio-toggle-btn" type="button" class="icon-btn" aria-label="Toggle TTS audio" aria-pressed="false" title="Toggle TTS audio">
+          <svg class="icon-audio-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg>
+          <svg class="icon-audio-on hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+        </button>
+        <button id="theme-btn" type="button" class="icon-btn" aria-label="Theme" aria-haspopup="menu" aria-expanded="false" title="Theme (Auto / Dark / Light)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+        </button>
+        <button id="help-btn" type="button" class="icon-btn" aria-label="Help & resources" title="Help & resources">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
+        </button>
       </div>
     </header>
+
+    <div id="theme-popover" class="bojubot-popover hidden" role="menu" aria-label="Theme">
+      <button type="button" class="popover-row" role="menuitemradio" data-theme="auto">
+        <span class="popover-row-text"><span class="popover-row-label">Auto</span><span class="popover-row-desc">Follow system appearance</span></span>
+      </button>
+      <button type="button" class="popover-row" role="menuitemradio" data-theme="dark">
+        <span class="popover-row-text"><span class="popover-row-label">Dark</span><span class="popover-row-desc">GitHub Dark High Contrast</span></span>
+      </button>
+      <button type="button" class="popover-row" role="menuitemradio" data-theme="light">
+        <span class="popover-row-text"><span class="popover-row-label">Light</span><span class="popover-row-desc">GitHub Light</span></span>
+      </button>
+    </div>
 
     <div id="disconnected-banner" class="offline-banner hidden" role="status">
       Disconnected — turn on Tailscale, or allow this site to access your local network.
@@ -35,10 +60,40 @@
 
     <div id="toast-area" class="toast-area" aria-live="polite"></div>
 
-    <footer class="composer-wrap">
-      <div id="skill-chips" class="skill-chips"></div>
-
+    <footer class="input-area">
       <div id="slash-menu" class="slash-menu hidden" aria-label="Commands and skills"></div>
+
+      <div id="mode-popover" class="bojubot-popover hidden" role="menu" aria-label="Permission mode">
+        <button type="button" class="popover-row" role="menuitemradio" data-mode="readonly">
+          <span class="popover-row-icon perm-readonly">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+          </span>
+          <span class="popover-row-text">
+            <span class="popover-row-label">Read-only</span>
+            <span class="popover-row-desc">read workspace, no writes</span>
+          </span>
+        </button>
+        <button type="button" class="popover-row" role="menuitemradio" data-mode="standard">
+          <span class="popover-row-icon perm-standard">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg>
+          </span>
+          <span class="popover-row-text">
+            <span class="popover-row-label">Standard</span>
+            <span class="popover-row-desc">read+write workspace, no bash</span>
+          </span>
+        </button>
+        <button type="button" class="popover-row" role="menuitemradio" data-mode="full">
+          <span class="popover-row-icon perm-full">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+          </span>
+          <span class="popover-row-text">
+            <span class="popover-row-label">Full access</span>
+            <span class="popover-row-desc">unrestricted, including bash</span>
+          </span>
+        </button>
+      </div>
+
+      <div id="model-popover" class="bojubot-popover hidden" role="menu" aria-label="Model"></div>
 
       <form id="param-form" class="param-form hidden">
         <div id="param-title" class="param-title"></div>
@@ -49,46 +104,42 @@
         </div>
       </form>
 
-      <div class="controls-row">
-        <label class="control-label">
-          <span>Mode</span>
-          <select id="mode-select" aria-label="Permission mode" disabled>
-            <option value="readonly">Read-only</option>
-            <option value="standard" selected>Standard</option>
-            <option value="full">Full access</option>
-          </select>
-        </label>
-        <label class="control-label">
-          <span>Model</span>
-          <select id="model-select" aria-label="Model" disabled>
-            <option value="">Default</option>
-          </select>
-        </label>
-        <label class="control-label">
-          <span>Theme</span>
-          <select id="theme-select" aria-label="Theme">
-            <option value="auto">Auto</option>
-            <option value="dark">Dark</option>
-            <option value="light">Light</option>
-          </select>
-        </label>
-        <label class="control-label audio-toggle">
-          <input id="audio-toggle" type="checkbox" aria-label="Enable TTS audio" />
-          <span>Audio</span>
-        </label>
-      </div>
+      <div id="skill-chips" class="skill-chips"></div>
 
       <form id="composer" class="composer">
-        <button id="slash-btn" type="button" class="btn-secondary" aria-label="Slash commands" disabled>/</button>
         <textarea
           id="prompt-input"
+          class="prompt-input"
           rows="2"
-          placeholder="Ask Gomtuu anything, or type / for skills..."
+          placeholder="Ask Tour Guide…"
           aria-label="Message prompt"
           disabled
         ></textarea>
-        <button id="send-btn" type="submit" class="btn-primary" disabled>Send</button>
-        <button id="stop-btn" type="button" class="btn-danger hidden">Stop</button>
+
+        <div class="input-toolbar">
+          <button id="slash-btn" type="button" class="icon-btn input-toolbar-btn" aria-label="Slash commands" title="Commands" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 2 22"/></svg>
+          </button>
+
+          <button id="mode-btn" type="button" class="icon-btn input-toolbar-btn permission-icon perm-standard" aria-label="Permission mode: Standard" aria-haspopup="menu" aria-expanded="false" title="Permission mode: Standard" disabled>
+            <svg class="perm-svg-readonly hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+            <svg class="perm-svg-standard" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg>
+            <svg class="perm-svg-full hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+          </button>
+
+          <button id="model-btn" type="button" class="model-indicator" aria-label="Model: Default" aria-haspopup="menu" aria-expanded="false" title="Switch model" disabled>
+            <span id="model-label">Default</span>
+          </button>
+
+          <div class="input-toolbar-spacer"></div>
+
+          <button id="send-btn" type="submit" class="icon-btn send-btn" aria-label="Send message" title="Send message" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg>
+          </button>
+          <button id="stop-btn" type="button" class="icon-btn stop-btn hidden" aria-label="Stop reply" title="Stop reply">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+          </button>
+        </div>
       </form>
     </footer>
   </div>

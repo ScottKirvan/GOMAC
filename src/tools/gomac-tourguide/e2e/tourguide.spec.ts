@@ -108,21 +108,25 @@ test.describe("GOMAC Tour Guide Web UI", () => {
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto(baseUrl);
 
-      await expect(page.locator("#audio-toggle")).not.toBeChecked();
-      await page.check("#audio-toggle");
+      await expect(page.locator(".welcome-card")).toBeVisible();
+      await expect(page.locator("#audio-toggle-btn")).toHaveAttribute("aria-pressed", "false");
+      await page.click("#audio-toggle-btn");
+      await expect(page.locator("#audio-toggle-btn")).toHaveAttribute("aria-pressed", "true");
 
-      // Auto follows OS colorScheme, and #theme-select switches between GitHubDHC dark & light.
+      // Auto follows OS colorScheme, and #theme-btn popover switches between GitHubDHC dark & light.
       await page.emulateMedia({ colorScheme: "dark" });
       await expect(page.locator("body")).toHaveClass(/theme-dark/);
       const bgColor = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
       expect(bgColor).toBe("rgb(1, 4, 9)");
 
-      // Switching theme selector to light applies GitHubDHC .theme-light (#ffffff) and persists.
-      await page.selectOption("#theme-select", "light");
+      // Switching theme popover to light applies GitHubDHC .theme-light (#ffffff) and persists.
+      await page.click("#theme-btn");
+      await page.click('#theme-popover [data-theme="light"]');
       await expect(page.locator("body")).toHaveClass(/theme-light/);
       const lightBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
       expect(lightBg).toBe("rgb(255, 255, 255)");
-      await page.selectOption("#theme-select", "dark");
+      await page.click("#theme-btn");
+      await page.click('#theme-popover [data-theme="dark"]');
       await expect(page.locator("body")).toHaveClass(/theme-dark/);
 
       const msgReqPromise = page.waitForRequest(
@@ -194,7 +198,7 @@ test.describe("GOMAC Tour Guide Web UI", () => {
       await expect(page.locator("#offline-banner")).toBeHidden();
 
       await page.reload();
-      await expect(page.locator("#audio-toggle")).toBeChecked();
+      await expect(page.locator("#audio-toggle-btn")).toHaveAttribute("aria-pressed", "true");
       await expect(page.locator(".toast", { hasText: "Pin added" })).toHaveCount(0);
       await expect(page.locator('button:has-text("Permission offer expired")')).toBeDisabled();
     } finally {
@@ -673,7 +677,8 @@ test.describe("GOMAC Tour Guide Web UI", () => {
       await expect(page.locator("#slash-menu")).toBeVisible();
 
       for (const theme of ["dark", "light"] as const) {
-        await page.selectOption("#theme-select", theme);
+        await page.click("#theme-btn");
+        await page.click(`#theme-popover [data-theme="${theme}"]`);
         await expect(page.locator("body")).toHaveClass(new RegExp(`theme-${theme}`));
         const results = await new AxeBuilder({ page }).analyze();
         expect(results.violations, `axe violations in ${theme} mode`).toEqual([]);

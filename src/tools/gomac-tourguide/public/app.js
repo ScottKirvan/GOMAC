@@ -33,16 +33,21 @@
   const offlineBanner = document.getElementById("offline-banner");
   const authBanner = document.getElementById("auth-banner");
   const resetBtn = document.getElementById("reset-btn");
+  const audioToggleBtn = document.getElementById("audio-toggle-btn");
+  const themeBtn = document.getElementById("theme-btn");
+  const themePopover = document.getElementById("theme-popover");
+  const helpBtn = document.getElementById("help-btn");
   const skillChips = document.getElementById("skill-chips");
   const slashMenu = document.getElementById("slash-menu");
   const paramForm = document.getElementById("param-form");
   const paramTitle = document.getElementById("param-title");
   const paramFields = document.getElementById("param-fields");
   const paramCancel = document.getElementById("param-cancel");
-  const modeSelect = document.getElementById("mode-select");
-  const modelSelect = document.getElementById("model-select");
-  const themeSelect = document.getElementById("theme-select");
-  const audioToggle = document.getElementById("audio-toggle");
+  const modeBtn = document.getElementById("mode-btn");
+  const modePopover = document.getElementById("mode-popover");
+  const modelBtn = document.getElementById("model-btn");
+  const modelLabel = document.getElementById("model-label");
+  const modelPopover = document.getElementById("model-popover");
   const composer = document.getElementById("composer");
   const slashBtn = document.getElementById("slash-btn");
   const promptInput = document.getElementById("prompt-input");
@@ -55,6 +60,9 @@
   let agyAuth = "ok";
   let turnActive = false;
   let appVersion = "0.1.0";
+  let currentMode = "standard";
+  let currentModel = "";
+  let availableModels = [];
   let sessionUsage = { inputTokens: 0, cacheReadTokens: 0, outputTokens: 0 };
   let skills = [];
   let pendingSkill = null;
@@ -93,15 +101,24 @@
   }
 
   const AUDIO_KEY = "gomac_audio_enabled";
-  audioToggle.checked = localStorage.getItem(AUDIO_KEY) === "true";
-  audioToggle.addEventListener("change", () => {
-    localStorage.setItem(AUDIO_KEY, String(audioToggle.checked));
+  let audioEnabled = localStorage.getItem(AUDIO_KEY) === "true";
+  function syncAudioUi() {
+    audioToggleBtn.setAttribute("aria-pressed", String(audioEnabled));
+    audioToggleBtn.querySelector(".icon-audio-on")?.classList.toggle("hidden", !audioEnabled);
+    audioToggleBtn.querySelector(".icon-audio-off")?.classList.toggle("hidden", audioEnabled);
+  }
+  syncAudioUi();
+  audioToggleBtn.addEventListener("click", () => {
+    audioEnabled = !audioEnabled;
+    localStorage.setItem(AUDIO_KEY, String(audioEnabled));
+    syncAudioUi();
   });
 
   const THEME_KEY = "gomac_theme";
   const lightMedia = window.matchMedia
     ? window.matchMedia("(prefers-color-scheme: light)")
     : null;
+  let themePref = localStorage.getItem(THEME_KEY) || "auto";
   function applyTheme(pref) {
     const resolved =
       pref === "light" || pref === "dark"
@@ -111,18 +128,165 @@
           : "dark";
     document.body.classList.toggle("theme-light", resolved === "light");
     document.body.classList.toggle("theme-dark", resolved !== "light");
+    for (const row of themePopover.querySelectorAll("[data-theme]")) {
+      const active = row.dataset.theme === pref;
+      row.classList.toggle("is-active", active);
+      row.setAttribute("aria-checked", String(active));
+    }
   }
-  const savedTheme = localStorage.getItem(THEME_KEY) || "auto";
-  if (themeSelect) {
-    themeSelect.value = savedTheme;
-    themeSelect.addEventListener("change", () => {
-      localStorage.setItem(THEME_KEY, themeSelect.value);
-      applyTheme(themeSelect.value);
+  applyTheme(themePref);
+  lightMedia?.addEventListener("change", () => {
+    if (themePref === "auto") applyTheme("auto");
+  });
+
+  const MODE_LABELS = {
+    readonly: "Read-only",
+    standard: "Standard",
+    full: "Full access",
+  };
+  function syncModeUi(mode) {
+    currentMode = MODE_LABELS[mode] ? mode : "standard";
+    modeBtn.classList.remove("perm-readonly", "perm-standard", "perm-full");
+    modeBtn.classList.add(`perm-${currentMode}`);
+    modeBtn.querySelector(".perm-svg-readonly")?.classList.toggle("hidden", currentMode !== "readonly");
+    modeBtn.querySelector(".perm-svg-standard")?.classList.toggle("hidden", currentMode !== "standard");
+    modeBtn.querySelector(".perm-svg-full")?.classList.toggle("hidden", currentMode !== "full");
+    const label = `Permission mode: ${MODE_LABELS[currentMode]}`;
+    modeBtn.setAttribute("aria-label", label);
+    modeBtn.title = label;
+    for (const row of modePopover.querySelectorAll("[data-mode]")) {
+      const active = row.dataset.mode === currentMode;
+      row.classList.toggle("is-active", active);
+      row.setAttribute("aria-checked", String(active));
+    }
+  }
+  syncModeUi(currentMode);
+
+  function syncModelUi(modelId) {
+    currentModel = modelId || "";
+    const match = availableModels.find((m) => m.id === currentModel);
+    const labelText = match ? match.displayName || match.id : currentModel || "Default";
+    modelLabel.textContent = labelText;
+    modelBtn.setAttribute("aria-label", `Model: ${labelText}`);
+    for (const row of modelPopover.querySelectorAll("[data-model]")) {
+      const active = (row.dataset.model || "") === currentModel;
+      row.classList.toggle("is-active", active);
+      row.setAttribute("aria-checked", String(active));
+    }
+  }
+
+  function renderModelPopover() {
+    modelPopover.innerHTML = "";
+    const entries = [{ id: "", displayName: "Default" }, ...availableModels];
+    for (const m of entries) {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "popover-row";
+      row.setAttribute("role", "menuitemradio");
+      row.dataset.model = m.id;
+      const textWrap = document.createElement("span");
+      textWrap.className = "popover-row-text";
+      const lbl = document.createElement("span");
+      lbl.className = "popover-row-label";
+      lbl.textContent = m.displayName || m.id;
+      textWrap.appendChild(lbl);
+      row.appendChild(textWrap);
+      row.addEventListener("click", async () => {
+        closePopovers();
+        syncModelUi(m.id);
+        try {
+          await fetch(apiUrl("/api/chat/settings"), {
+            method: "PATCH",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ model: currentModel }),
+          });
+        } catch {
+          enterDisconnectedState();
+        }
+      });
+      modelPopover.appendChild(row);
+    }
+    syncModelUi(currentModel);
+  }
+  renderModelPopover();
+
+  const ALL_POPOVERS = [
+    [themeBtn, themePopover],
+    [modeBtn, modePopover],
+    [modelBtn, modelPopover],
+  ];
+  function closePopovers() {
+    for (const [btn, pop] of ALL_POPOVERS) {
+      pop.classList.add("hidden");
+      btn.setAttribute("aria-expanded", "false");
+    }
+  }
+  function togglePopover(anchorBtn, popoverEl, preferAbove) {
+    const wasOpen = !popoverEl.classList.contains("hidden");
+    closePopovers();
+    if (wasOpen) return;
+    popoverEl.classList.remove("hidden");
+    anchorBtn.setAttribute("aria-expanded", "true");
+    const rect = anchorBtn.getBoundingClientRect();
+    const popRect = popoverEl.getBoundingClientRect();
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - popRect.width - 8));
+    popoverEl.style.left = `${left}px`;
+    if (preferAbove) {
+      const top = Math.max(8, rect.top - popRect.height - 6);
+      popoverEl.style.top = `${top}px`;
+    } else {
+      const top = Math.min(window.innerHeight - popRect.height - 8, rect.bottom + 6);
+      popoverEl.style.top = `${top}px`;
+    }
+  }
+  themeBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    togglePopover(themeBtn, themePopover, false);
+  });
+  modeBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (modeBtn.disabled) return;
+    togglePopover(modeBtn, modePopover, true);
+  });
+  modelBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (modelBtn.disabled) return;
+    togglePopover(modelBtn, modelPopover, true);
+  });
+  for (const row of themePopover.querySelectorAll("[data-theme]")) {
+    row.addEventListener("click", () => {
+      themePref = row.dataset.theme || "auto";
+      localStorage.setItem(THEME_KEY, themePref);
+      applyTheme(themePref);
+      closePopovers();
     });
   }
-  applyTheme(savedTheme);
-  lightMedia?.addEventListener("change", () => {
-    if ((themeSelect?.value || "auto") === "auto") applyTheme("auto");
+  for (const row of modePopover.querySelectorAll("[data-mode]")) {
+    row.addEventListener("click", async () => {
+      const mode = row.dataset.mode || "standard";
+      closePopovers();
+      syncModeUi(mode);
+      try {
+        await fetch(apiUrl("/api/chat/settings"), {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ permissionMode: currentMode }),
+        });
+      } catch {
+        enterDisconnectedState();
+      }
+    });
+  }
+  helpBtn.addEventListener("click", () => {
+    const target = RAW_API_BASE || "same-origin";
+    showToast(`GOMAC Tour Guide v${appVersion} (${target}) — ${skills.length} skills loaded`, 6000);
+  });
+  document.addEventListener("click", (e) => {
+    if (ALL_POPOVERS.some(([btn, pop]) => btn.contains(e.target) || pop.contains(e.target))) return;
+    closePopovers();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closePopovers();
   });
 
   function syncViewportHeight() {
@@ -198,7 +362,7 @@
     }
 
     statusPill.textContent = "Disconnected";
-    statusPill.className = "pill pill-offline";
+    statusPill.className = "status-badge status-offline";
     disconnectedBanner.classList.remove("hidden");
     offlineBanner.classList.add("hidden");
     authBanner.classList.add("hidden");
@@ -207,8 +371,10 @@
     chatStream.innerHTML = "";
     skillChips.innerHTML = "";
     closeSlashMenu();
+    closePopovers();
     skills = [];
-    modelSelect.innerHTML = '<option value="">Default</option>';
+    availableModels = [];
+    renderModelPopover();
     activeBubble = null;
     activeBodyEl = null;
     activeThoughtEl = null;
@@ -220,8 +386,8 @@
     sendBtn.classList.remove("hidden");
     stopBtn.classList.add("hidden");
     resetBtn.disabled = true;
-    modeSelect.disabled = true;
-    modelSelect.disabled = true;
+    modeBtn.disabled = true;
+    modelBtn.disabled = true;
 
     if (!retryTimer) {
       void retryInBackground();
@@ -237,7 +403,7 @@
 
     disconnectedBanner.classList.add("hidden");
     statusPill.textContent = isOnline ? "Online" : "Offline";
-    statusPill.className = `pill ${isOnline ? "pill-online" : "pill-offline"}`;
+    statusPill.className = `status-badge ${isOnline ? "status-online" : "status-offline"}`;
     offlineBanner.classList.toggle("hidden", isOnline);
     authBanner.classList.toggle("hidden", agyAuth !== "failed");
 
@@ -247,14 +413,14 @@
       gpsPill.textContent = "GPS: --";
     }
 
-    if (status.permissionMode) modeSelect.value = status.permissionMode;
-    if (status.activeModel) modelSelect.value = status.activeModel;
+    if (status.permissionMode) syncModeUi(status.permissionMode);
+    if (status.activeModel !== undefined) syncModelUi(status.activeModel || "");
 
     promptInput.disabled = false;
     slashBtn.disabled = false;
     resetBtn.disabled = false;
-    modeSelect.disabled = false;
-    modelSelect.disabled = false;
+    modeBtn.disabled = false;
+    modelBtn.disabled = false;
     sendBtn.disabled = !isOnline || turnActive;
     sendBtn.classList.toggle("hidden", turnActive);
     stopBtn.classList.toggle("hidden", !turnActive);
@@ -282,7 +448,7 @@
     }
 
     if (action.action === "speak") {
-      if (!passive && audioToggle.checked && typeof action.text === "string" && "speechSynthesis" in window) {
+      if (!passive && audioEnabled && typeof action.text === "string" && "speechSynthesis" in window) {
         window.speechSynthesis.speak(new SpeechSynthesisUtterance(action.text));
       }
       return;
@@ -378,7 +544,7 @@
             headers: { "content-type": "application/json" },
             body: JSON.stringify({ permissionMode: "full" }),
           });
-          modeSelect.value = "full";
+          syncModeUi("full");
           btn.disabled = true;
           showToast("Switched to Full access");
         });
@@ -388,7 +554,43 @@
     }
   }
 
+  function removeWelcomeScreen() {
+    chatStream.querySelector(".welcome-card")?.remove();
+  }
+
+  function renderWelcomeScreen() {
+    if (chatStream.children.length > 0) return;
+    const welcome = document.createElement("div");
+    welcome.className = "welcome-card";
+
+    const header = document.createElement("div");
+    header.className = "welcome-header";
+    const title = document.createElement("span");
+    title.className = "welcome-title";
+    title.textContent = "Tour Guide";
+    const ver = document.createElement("span");
+    ver.className = "welcome-version";
+    ver.textContent = `v${appVersion}`;
+    header.append(title, ver);
+
+    const body = document.createElement("div");
+    body.className = "welcome-body";
+    body.innerHTML =
+      '<svg class="welcome-sprite" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>';
+    const greeting = document.createElement("p");
+    greeting.className = "welcome-greeting";
+    greeting.textContent = "Ready to explore.";
+    const tip = document.createElement("p");
+    tip.className = "welcome-tip";
+    tip.textContent = "Ask anything about where you are, or type / for skills and commands.";
+    body.append(greeting, tip);
+
+    welcome.append(header, body);
+    chatStream.appendChild(welcome);
+  }
+
   function appendUserBubble(text) {
+    removeWelcomeScreen();
     const el = document.createElement("div");
     el.className = "msg msg-user";
     el.dataset.markdown = text;
@@ -398,6 +600,7 @@
   }
 
   function startAssistantBubble() {
+    removeWelcomeScreen();
     const el = document.createElement("div");
     el.className = "msg msg-assistant";
     const body = document.createElement("div");
@@ -452,12 +655,16 @@
     if (!res.ok) return;
     const data = await res.json();
     chatStream.innerHTML = "";
-    for (const turn of data.turns || []) {
+    const turns = data.turns || [];
+    for (const turn of turns) {
       renderTurn(turn);
     }
+    if (turns.length === 0) {
+      renderWelcomeScreen();
+    }
     if (data.meta) {
-      if (data.meta.permissionMode) modeSelect.value = data.meta.permissionMode;
-      if (data.meta.model) modelSelect.value = data.meta.model;
+      if (data.meta.permissionMode) syncModeUi(data.meta.permissionMode);
+      if (data.meta.model !== undefined) syncModelUi(data.meta.model || "");
     }
     setStatus({ ...statusSnapshot(), turnActive: data.turnActive });
   }
@@ -467,8 +674,8 @@
       online: isOnline,
       agyAuth,
       turnActive,
-      permissionMode: modeSelect.value,
-      activeModel: modelSelect.value || null,
+      permissionMode: currentMode,
+      activeModel: currentModel || null,
     };
   }
 
@@ -493,13 +700,8 @@
       const res = await fetch(apiUrl("/api/models"));
       if (!res.ok) return;
       const data = await res.json();
-      modelSelect.innerHTML = '<option value="">Default</option>';
-      for (const m of data.models || []) {
-        const opt = document.createElement("option");
-        opt.value = m.id;
-        opt.textContent = m.displayName || m.id;
-        modelSelect.appendChild(opt);
-      }
+      availableModels = data.models || [];
+      renderModelPopover();
     } catch {
       // Optional when offline.
     }
@@ -510,7 +712,7 @@
       const res = await fetchWithTimeout(apiUrl("/api/chat/message"), {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ...payload, audioEnabled: audioToggle.checked }),
+        body: JSON.stringify({ ...payload, audioEnabled }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({ error: "Request failed" }));
@@ -605,8 +807,7 @@
         name: "Switch model",
         description: "Choose the model",
         action: () => {
-          modelSelect.focus();
-          showToast("Select a model below");
+          togglePopover(modelBtn, modelPopover, true);
         },
       },
       {
@@ -614,8 +815,7 @@
         name: "Switch mode",
         description: "Choose permission mode",
         action: () => {
-          modeSelect.focus();
-          showToast("Select permission mode below");
+          togglePopover(modeBtn, modePopover, true);
         },
       },
       {
@@ -631,6 +831,7 @@
         name: "Usage",
         description: "Show how much of your plan limits you have used",
         action: async () => {
+          removeWelcomeScreen();
           const card = document.createElement("div");
           card.className = "msg msg-system usage-card";
           card.textContent = "Checking plan usage…";
@@ -788,8 +989,8 @@
         name: "Open settings",
         description: "Stub: open settings",
         action: () => {
-          modeSelect.focus();
-          showToast("Mode, Model, and Audio settings are in the composer bar.");
+          togglePopover(modeBtn, modePopover, true);
+          showToast("Mode, Model, Audio, and Theme are in the icon bars.");
         },
       },
       {
@@ -1021,7 +1222,7 @@
 
   document.addEventListener("mousedown", (e) => {
     if (!slashMenuMode) return;
-    if (!slashMenu.contains(e.target) && e.target !== slashBtn) {
+    if (!slashMenu.contains(e.target) && !slashBtn.contains(e.target)) {
       closeSlashMenu();
     }
   });
@@ -1035,8 +1236,12 @@
   });
 
   promptInput.addEventListener("keydown", (e) => {
-    if (slashMenuMode === "inline") {
-      handleSlashKeyDown(e);
+    if (slashMenuMode === "inline" && handleSlashKeyDown(e)) {
+      return;
+    }
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      if (!sendBtn.disabled) composer.requestSubmit();
     }
   });
 
@@ -1120,32 +1325,9 @@
       if (res.ok) {
         chatStream.innerHTML = "";
         sessionUsage = { inputTokens: 0, cacheReadTokens: 0, outputTokens: 0 };
+        renderWelcomeScreen();
         showToast("Context reset");
       }
-    } catch {
-      enterDisconnectedState();
-    }
-  });
-
-  modeSelect.addEventListener("change", async () => {
-    try {
-      await fetch(apiUrl("/api/chat/settings"), {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ permissionMode: modeSelect.value }),
-      });
-    } catch {
-      enterDisconnectedState();
-    }
-  });
-
-  modelSelect.addEventListener("change", async () => {
-    try {
-      await fetch(apiUrl("/api/chat/settings"), {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ model: modelSelect.value }),
-      });
     } catch {
       enterDisconnectedState();
     }
