@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import {
   chmodSync,
@@ -617,6 +618,68 @@ test.describe("GOMAC Tour Guide Web UI", () => {
       expect(copiedConvo).toContain("## User");
       expect(copiedConvo).toContain("River check");
       expect(copiedConvo).toContain("## Tour Guide");
+    } finally {
+      await srv.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("passes axe-core WCAG AA contrast and accessibility audit in dark and light themes", async ({
+    page,
+  }) => {
+    const dir = mkdtempSync(join(tmpdir(), "gomac-e2e-axe-"));
+    mkdirSync(join(dir, "skills"), { recursive: true });
+    writeFileSync(
+      join(dir, "skills", "around-me.md"),
+      "---\ncategory: Exploration\ndescription: Around me\nautorun: true\n---\nAround me",
+      "utf8",
+    );
+
+    const coord = new SessionCoordinator({
+      binaryPath: createMockAgy(dir),
+      workspaceDir: dir,
+    });
+    const srv = new TourGuideHttpServer({
+      host: "127.0.0.1",
+      port: 0,
+      publicDir: PUBLIC_DIR,
+      skillsDir: join(dir, "skills"),
+      coordinator: coord,
+      getUsage: async () => "Gemini 3\n  5h Remaining: 88%",
+      offlineProbe: new OfflineProbe({
+        cacheMs: 60_000,
+        fetchFn: (async () => new Response(null, { status: 200 })) as typeof fetch,
+      }),
+    });
+    const bound = await srv.start();
+    const baseUrl = `http://${bound.host}:${bound.port}`;
+
+    await page.route("**/*", (route) => {
+      if (route.request().url().startsWith(baseUrl)) return route.continue();
+      return route.fulfill({ status: 200, contentType: "image/png", body: Buffer.alloc(0) });
+    });
+
+    try {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto(baseUrl);
+      await expect(page.locator("#status-pill")).toHaveText("Online");
+
+      // Render a message with Markdown link + bridge card, usage card, and open slash menu.
+      await page.fill("#prompt-input", "Find a dive bar");
+      await page.click("#send-btn");
+      await expect(page.locator(".msg-assistant strong", { hasText: "River" })).toBeVisible();
+      await page.click("#slash-btn");
+      await page.click('#slash-menu .slash-item:has(.slash-item-name:text-is("Usage"))');
+      await expect(page.locator("#chat-stream .msg-system.usage-card")).toBeVisible();
+      await page.click("#slash-btn");
+      await expect(page.locator("#slash-menu")).toBeVisible();
+
+      for (const theme of ["dark", "light"] as const) {
+        await page.selectOption("#theme-select", theme);
+        await expect(page.locator("body")).toHaveClass(new RegExp(`theme-${theme}`));
+        const results = await new AxeBuilder({ page }).analyze();
+        expect(results.violations, `axe violations in ${theme} mode`).toEqual([]);
+      }
     } finally {
       await srv.close();
       rmSync(dir, { recursive: true, force: true });

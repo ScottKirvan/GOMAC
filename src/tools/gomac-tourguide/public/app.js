@@ -957,6 +957,8 @@
       }
       slashListEl = document.createElement("div");
       slashListEl.className = "slash-list";
+      slashListEl.setAttribute("role", "listbox");
+      slashListEl.setAttribute("aria-label", "Commands and skills");
       slashMenu.appendChild(slashListEl);
     }
     renderSlashList(query);

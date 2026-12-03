@@ -26,6 +26,18 @@ body.theme-light {
   --btn-secondary-hover: var(--background-modifier-hover, #eaeef2);
 }
 
+body.theme-light .pill-online {
+  background: #dafbe1;
+  color: #116329;
+  border: 1px solid rgba(26, 127, 55, 0.35);
+}
+
+body.theme-light .pill-offline,
+body.theme-light .offline-banner {
+  background: #ffebe9;
+  color: #a40e26;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -77,6 +89,7 @@ html, body {
 }
 
 .brand {
+  margin: 0;
   font-weight: 700;
   font-size: 1.05rem;
 }
