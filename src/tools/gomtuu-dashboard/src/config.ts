@@ -22,6 +22,9 @@ export interface DashboardConfig {
   weather: {
     pollIntervalMs: number;
   };
+  position: {
+    geoidCorrection: boolean;
+  };
   solarPeak: {
     stateFile: string;
   };
@@ -71,6 +74,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): DashboardConfi
     },
     weather: {
       pollIntervalMs: Number(env.WEATHER_POLL_INTERVAL_MS ?? 15 * 60 * 1000),
+    },
+    position: {
+      geoidCorrection: env.ALTITUDE_GEOID_CORRECTION !== "false",
     },
     solarPeak: {
       // Relative to the working directory, so separate checkouts (production

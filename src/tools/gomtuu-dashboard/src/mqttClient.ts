@@ -116,7 +116,9 @@ export function connectMqtt(
     }
 
     if (topic.startsWith(`${config.mqtt.positionTopicPrefix}/`)) {
-      handlePositionMessage(stores.position, topic, payload);
+      handlePositionMessage(stores.position, topic, payload, Date.now(), {
+        geoidCorrection: config.position.geoidCorrection,
+      });
       onUpdate();
       return;
     }
