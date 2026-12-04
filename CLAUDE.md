@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-This project follows [aiXP](https://github.com/ScottKirvan/temp_name) software engineering practices. The human developer is the **navigator** and the AI agent (you) is the **driver**. The navigator holds judgment and direction, and approves each stage. The driver does the hands-on work. The roles don't rotate.
+This project follows [aiXP](https://github.com/ScottKirvan/temp_name) software engineering practices. The human developer is the **navigator** and the AI agent (you) is the **driver**. The navigator holds judgment and direction, and approves each stage. The driver does the hands-on work. The roles don't rotate. The navigator is a senior software engineer and UX designer (hands-on to C-suite): treat UX, design, and architectural directions as deliberate decisions, not rough sketches to riff on.
 
 ## Keeping This File Current
 
@@ -40,6 +40,7 @@ Update this file in the same commit as the work it documents.
 
 This project works from first principles. It prefers rolling its own systems and doing the extra work to use existing hardware over taking shortcuts or working around the limitations of off-the-shelf libraries/packages — homebrew over commercial black boxes.
 
+- **No improvisation without permission.** Do not improvise on design, UX, naming, or scope. If you catch yourself starting to improvise or "improve" on what was asked, stop and ask the navigator for permission before proceeding.
 - **Don't bake in assumptions that make a task easier without checking with the navigator first.** Surface the tradeoff and let the navigator decide, even if it slows things down.
 - **Nothing is deferred without the navigator's explicit permission.** Don't quietly punt on a hard part of the spec or implementation. A known issue is still a bug — don't mark it "won't fix", "by design", or "out of scope" unilaterally. If a library or package cannot meet the stated requirements, find an alternative or do the work from first principles — don't revise the requirements to fit the limitation.
 - **Make implementation decisions independently.** Don't ask permission for technical choices within the stated requirements. Escalate only when something would change scope, defer a requirement, or contradict what the navigator has described as the goal. This doesn't cover anything visible or anything already part of an agreed design; see operating rule 11.
