@@ -32,6 +32,9 @@ Update this file in the same commit as the work it documents.
     - If an approved design turns out ambiguous or wrong during implementation, stop and ask, even inside an approved batch. If the navigator would see the difference on the page or in behavior, it's a design decision, not an implementation detail.
     - Inside a batch, set a blocked item aside and keep going on the others. Nothing from the blocked item ships until the navigator answers.
     - Visual changes get a rendered preview and the navigator's OK before they're pushed to `main`. When files can't be attached, give the file's path on the machine.
+12. **Post-edit verification proof only.** Never report tests, builds, or checks as passing unless run *after* the last edit, quoting the exact command and observed summary line. Anything not run or dependent on live TheFlea, Tailscale, Mosquitto, or phone-browser state must be explicitly labeled `UNVERIFIED: <reason>`.
+13. **1-to-1 reference mapping before building.** When asked to copy or match an existing project or UI, list the exact elements from that reference and get the navigator's OK *before* writing spec or code. Do not invent or add unrequested elements, titles, labels, or features.
+14. **Plain language in proposals and specs.** Describe proposed UI elements in plain words (or with a rendered preview/wireframe) rather than UI jargon (e.g., "pill", "chips") so nothing is approved without clarity on what appears on screen.
 
 ## Working with the navigator
 
