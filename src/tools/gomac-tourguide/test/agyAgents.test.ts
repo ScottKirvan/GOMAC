@@ -31,6 +31,11 @@ describe("agyAgents", () => {
     expect(md).toContain("@@GOMAC");
   });
 
+  it("uses a topic prefix GOMAC publishes in the MQTT query example", () => {
+    const md = agyAgentDefinition();
+    expect(md).toContain('{"query":"mqtt-snapshot","prefix":"victron-ble","mode":"inject"}');
+  });
+
   it("writes definition only when missing or changed", () => {
     const dir = mkdtempSync(join(tmpdir(), "gomac-agents-"));
     tempDirs.push(dir);

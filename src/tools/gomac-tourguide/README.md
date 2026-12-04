@@ -97,7 +97,7 @@ System-level configuration is owned by the TheFlea session (not GOMAC code PRs):
    - `$HOME/.gemini/antigravity-cli/settings.json` — global `agy` settings (**Verified** present in `agy 1.5.18`; overrides `--mode` if set to `always-proceed`). Created by `agy` sign-in and locked down (`root:gomac-tourguide`, `0640`) so `ReadOnlyPaths` needs no `-` prefix.
    - `$HOME/.gemini/config/` — includes `agents/gomac-tourguide.md` (**Verified** `agy 1.5.18` resolves `--agent` from here), `config.json`, and `mcp_config.json`. Mounting `.gemini/config` read-only is **Verified** safe on `agy 1.5.20` (TheFlea).
    - `$TOURGUIDE_WORKSPACE/.gemini/` — **Verified** on `agy 1.5.18` (Windows) that `cwd/.gemini/config/agents/` is **not** loaded (`unknown agent "local-probe-agent"`). Whether `cwd/.gemini/settings.json` is honored is **Unverified** — pre-create it empty and mount read-only.
-4. **Mosquitto ACL:** Create Mosquitto user `gomac-tourguide` with read-only access to `gps/phone/#`.
+4. **Mosquitto ACL:** Create Mosquitto user `gomac-tourguide` with read-only access to `gps/phone/#` and each telemetry prefix the guide should see (for example `victron-ble/#`, `starlink/#`). The service subscribes to `#`, and the broker silently drops topics the ACL doesn't allow. Restart the service after changing the ACL so it receives retained values.
 5. **Systemd unit (`/etc/systemd/system/gomac-tourguide.service`):**
    ```ini
    [Unit]
