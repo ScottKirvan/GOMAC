@@ -137,12 +137,32 @@ export class TourGuideBridge {
 
   async executeQuery(q: GomacQuery): Promise<StoredLookupStep> {
     switch (q.query) {
-      case "mqtt-snapshot":
+      case "mqtt-snapshot": {
+        const gps = this.mqttProvider?.getSnapshot() ?? { stale: true };
+        const prefix = typeof q["prefix"] === "string" ? q["prefix"] : undefined;
+        const pattern = typeof q["pattern"] === "string" ? q["pattern"] : undefined;
+        const limit = typeof q["limit"] === "number" ? q["limit"] : undefined;
+        if (!this.mqttProvider) {
+          return { query: q.query, ok: true, data: gps };
+        }
+        const topicResult = this.mqttProvider.queryTopics({ prefix, pattern, limit });
+        if (prefix !== undefined || pattern !== undefined || limit !== undefined) {
+          return {
+            query: q.query,
+            ok: true,
+            data: { gps, ...topicResult },
+          };
+        }
         return {
           query: q.query,
           ok: true,
-          data: this.mqttProvider?.getSnapshot() ?? { stale: true },
+          data: {
+            ...gps,
+            availablePrefixes: topicResult.prefixes,
+            totalTopics: topicResult.totalTopics,
+          },
         };
+      }
 
       case "note-search":
         return this.runNoteSearch(q);

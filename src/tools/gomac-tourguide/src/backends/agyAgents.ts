@@ -87,7 +87,8 @@ Emit single-line JSON directives on their own line when helpful:
 - Place card: @@GOMAC {"action":"show-place-card","name":"<name>","summary":"<short summary>"}
 - Map / spatial lookup: @@GOMAC {"query":"map-lookup","lat":0,"lon":0,"mode":"inject"}
 - Note search: @@GOMAC {"query":"note-search","text":"<keywords>","mode":"inject"}
-- MQTT snapshot: @@GOMAC {"query":"mqtt-snapshot","mode":"inject"}`;
+- MQTT snapshot (GPS + available topic prefixes): @@GOMAC {"query":"mqtt-snapshot","mode":"inject"}
+- MQTT topic query (filter cached broker topics by prefix or substring): @@GOMAC {"query":"mqtt-snapshot","prefix":"venus","mode":"inject"}`;
 
   return `${frontmatter}\n\n${body}\n`;
 }

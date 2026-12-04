@@ -308,4 +308,44 @@ console.log(JSON.stringify({ event: "result", result: { status: "SUCCESS", conve
     expect(lookups[0]?.error).toContain("504");
     expect(turn.content).toBe("Map service timed out.");
   }, 15_000);
+
+  it("exposes availablePrefixes on unfiltered mqtt-snapshot and filtered topic matches when prefix is given", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "gomac-bridge-mqtt-"));
+    tempDirs.push(dir);
+    const mockProvider = {
+      getSnapshot: () => ({ latitude: 45.5, longitude: -73.5, stale: false }),
+      queryTopics: (opts?: { prefix?: string }) => ({
+        totalTopics: 2,
+        prefixes: ["gps", "venus"],
+        matches:
+          opts?.prefix === "venus"
+            ? [{ topic: "venus/battery/soc", value: 92, ageSec: 3, retained: true }]
+            : [],
+      }),
+    };
+
+    const bridge = new TourGuideBridge({
+      workspaceDir: dir,
+      mqttProvider: mockProvider as never,
+    });
+
+    const unfiltered = await bridge.executeQuery({ query: "mqtt-snapshot" });
+    expect(unfiltered.ok).toBe(true);
+    expect(unfiltered.data).toMatchObject({
+      latitude: 45.5,
+      longitude: -73.5,
+      stale: false,
+      availablePrefixes: ["gps", "venus"],
+      totalTopics: 2,
+    });
+
+    const filtered = await bridge.executeQuery({ query: "mqtt-snapshot", prefix: "venus" });
+    expect(filtered.ok).toBe(true);
+    expect(filtered.data).toMatchObject({
+      gps: { latitude: 45.5, longitude: -73.5, stale: false },
+      totalTopics: 2,
+      prefixes: ["gps", "venus"],
+      matches: [{ topic: "venus/battery/soc", value: 92, ageSec: 3, retained: true }],
+    });
+  });
 });
