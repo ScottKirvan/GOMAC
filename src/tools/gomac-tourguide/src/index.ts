@@ -36,10 +36,16 @@ async function main(): Promise<void> {
   const agyEnv = buildAllowedAgyEnv(process.env);
   const capabilities = await probeAgyCapabilities(binaryPath, agyEnv, workspaceDir);
 
+  const subscribeTopics = process.env["MQTT_TOPICS"]
+    ?.split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+
   const mqttProvider = new MqttContextProvider({
     brokerUrl: process.env["MQTT_URL"] ?? "mqtt://127.0.0.1:1883",
     username: process.env["MQTT_USER"] ?? "gomac-tourguide",
     password: process.env["MQTT_PASS"],
+    subscribeTopics: subscribeTopics?.length ? subscribeTopics : undefined,
     staleMs: Number.isFinite(gpsStaleMs) ? gpsStaleMs : 300_000,
   });
   mqttProvider.start();

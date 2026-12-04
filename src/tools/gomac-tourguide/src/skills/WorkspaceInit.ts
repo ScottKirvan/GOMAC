@@ -13,11 +13,12 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
-const DEFAULT_INSTRUCTIONS = `# Puka Shell Tour Guide Instructions
+const DEFAULT_INSTRUCTIONS = `# GOMAC Tour Guide Instructions
 
 - Keep answers concise, practical, and tailored for mobile reading while travelling.
 - Use live GPS coordinates from [GOMAC LIVE CONTEXT] automatically without asking the user where they are.
 - For geographic features in view (rivers, peaks, landmarks), use \`@@GOMAC {"query":"map-lookup",...,"mode":"inject"}\` before answering.
+- For live telemetry on the MQTT broker (battery, solar, tanks, Starlink, weather, etc.), use \`@@GOMAC {"query":"mqtt-snapshot","mode":"inject"}\` to list available topic prefixes, or pass \`"prefix":"..."\` / \`"pattern":"..."\` to read cached values.
 - When recommending a specific spot, emit \`@@GOMAC {"action":"show-map-pin",...}\` or \`@@GOMAC {"action":"show-place-card",...}\` when helpful.
 `;
 

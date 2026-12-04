@@ -25,10 +25,40 @@ export interface MqttContextConfig {
   username?: string;
   password?: string;
   topicPrefix?: string;
+  subscribeTopics?: string[];
+  maxCachedTopics?: number;
   staleMs?: number;
 }
 
+export interface CachedMqttMessage {
+  topic: string;
+  value: unknown;
+  updatedAt: number;
+  retained: boolean;
+}
+
+export interface MqttTopicQueryOptions {
+  prefix?: string;
+  pattern?: string;
+  limit?: number;
+  now?: number;
+}
+
+export interface MqttTopicQueryResult {
+  totalTopics: number;
+  prefixes: string[];
+  matches: Array<{
+    topic: string;
+    value: unknown;
+    ageSec: number;
+    retained: boolean;
+  }>;
+}
+
 const DEFAULT_PREFIX = "gps/phone";
+const DEFAULT_SUBSCRIBE_TOPICS = ["#"];
+const DEFAULT_MAX_CACHED_TOPICS = 1000;
+const MAX_CACHED_PAYLOAD_CHARS = 4096;
 const DEFAULT_STALE_MS = 300_000;
 
 export function deriveSeason(date: Date, latitude: number, timeZone: string): string {
@@ -155,15 +185,100 @@ export function formatLiveContextHeader(
   ].join("\n");
 }
 
+export function parseMqttPayload(raw: string): unknown {
+  const trimmed = raw.trim();
+  if (trimmed.length > MAX_CACHED_PAYLOAD_CHARS) {
+    return `${trimmed.slice(0, MAX_CACHED_PAYLOAD_CHARS)}…[truncated]`;
+  }
+  if (trimmed === "") return "";
+  try {
+    return JSON.parse(trimmed) as unknown;
+  } catch {
+    return trimmed;
+  }
+}
+
+export function recordTopicMessage(
+  cache: Map<string, CachedMqttMessage>,
+  topic: string,
+  payload: string,
+  now = Date.now(),
+  retained = false,
+  maxTopics = DEFAULT_MAX_CACHED_TOPICS,
+): void {
+  if (!topic) return;
+  if (!cache.has(topic) && cache.size >= maxTopics) {
+    let oldestTopic: string | undefined;
+    let oldestTime = Infinity;
+    for (const [k, v] of cache) {
+      if (v.updatedAt < oldestTime) {
+        oldestTime = v.updatedAt;
+        oldestTopic = k;
+      }
+    }
+    if (oldestTopic !== undefined) cache.delete(oldestTopic);
+  }
+  cache.set(topic, {
+    topic,
+    value: parseMqttPayload(payload),
+    updatedAt: now,
+    retained,
+  });
+}
+
+export function queryTopicCache(
+  cache: Map<string, CachedMqttMessage>,
+  opts: MqttTopicQueryOptions = {},
+): MqttTopicQueryResult {
+  const now = opts.now ?? Date.now();
+  const prefix = typeof opts.prefix === "string" ? opts.prefix.trim().replace(/\/[#*]+$/, "") : "";
+  const pattern = typeof opts.pattern === "string" ? opts.pattern.trim().toLowerCase() : "";
+  const limit = Math.min(Math.max(Number(opts.limit) || 50, 1), 200);
+
+  const prefixSet = new Set<string>();
+  const matched: CachedMqttMessage[] = [];
+  for (const entry of cache.values()) {
+    const root = entry.topic.split("/")[0];
+    if (root) prefixSet.add(root);
+    if (prefix && entry.topic !== prefix && !entry.topic.startsWith(`${prefix}/`)) {
+      continue;
+    }
+    if (pattern && !entry.topic.toLowerCase().includes(pattern)) {
+      continue;
+    }
+    matched.push(entry);
+  }
+
+  matched.sort((a, b) => a.topic.localeCompare(b.topic));
+  return {
+    totalTopics: cache.size,
+    prefixes: Array.from(prefixSet).sort((a, b) => a.localeCompare(b)),
+    matches: matched.slice(0, limit).map((m) => ({
+      topic: m.topic,
+      value: m.value,
+      ageSec: Math.max(0, Math.round((now - m.updatedAt) / 1000)),
+      retained: m.retained,
+    })),
+  };
+}
+
 export class MqttContextProvider {
   private client: MqttClient | null = null;
   private connected = false;
   private readonly position: PositionSnapshot = {};
+  private readonly topicCache = new Map<string, CachedMqttMessage>();
   private readonly prefix: string;
+  private readonly subscribeTopics: string[];
+  private readonly maxCachedTopics: number;
   private readonly staleMs: number;
 
   constructor(private readonly config: MqttContextConfig) {
     this.prefix = config.topicPrefix ?? DEFAULT_PREFIX;
+    this.subscribeTopics =
+      config.subscribeTopics && config.subscribeTopics.length > 0
+        ? config.subscribeTopics
+        : [...DEFAULT_SUBSCRIBE_TOPICS];
+    this.maxCachedTopics = config.maxCachedTopics ?? DEFAULT_MAX_CACHED_TOPICS;
     this.staleMs = config.staleMs ?? DEFAULT_STALE_MS;
   }
 
@@ -177,8 +292,13 @@ export class MqttContextProvider {
 
     this.client.on("connect", () => {
       this.connected = true;
-      logInfo("mqtt", "Connected to broker", { brokerUrl: this.config.brokerUrl });
-      this.client?.subscribe(`${this.prefix}/+`);
+      logInfo("mqtt", "Connected to broker", {
+        brokerUrl: this.config.brokerUrl,
+        topics: this.subscribeTopics,
+      });
+      for (const topicFilter of this.subscribeTopics) {
+        this.client?.subscribe(topicFilter);
+      }
     });
     this.client.on("reconnect", () => {
       logWarn("mqtt", "Reconnecting to broker");
@@ -191,14 +311,11 @@ export class MqttContextProvider {
       logWarn("mqtt", "Broker/auth error", err instanceof Error ? err.message : String(err));
     });
     this.client.on("message", (topic, payload, packet) => {
-      applyPositionMessage(
-        this.position,
-        topic,
-        payload.toString("utf8"),
-        this.prefix,
-        Date.now(),
-        Boolean(packet?.retain),
-      );
+      const text = payload.toString("utf8");
+      const now = Date.now();
+      const retained = Boolean(packet?.retain);
+      recordTopicMessage(this.topicCache, topic, text, now, retained, this.maxCachedTopics);
+      applyPositionMessage(this.position, topic, text, this.prefix, now, retained);
     });
   }
 
@@ -219,6 +336,10 @@ export class MqttContextProvider {
       this.position.updatedAt === undefined ||
       Date.now() - this.position.updatedAt > this.staleMs;
     return { ...this.position, stale };
+  }
+
+  queryTopics(opts?: MqttTopicQueryOptions): MqttTopicQueryResult {
+    return queryTopicCache(this.topicCache, opts);
   }
 
   getLiveContextHeader(now = Date.now()): string {
