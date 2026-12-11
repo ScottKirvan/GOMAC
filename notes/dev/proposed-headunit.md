@@ -20,7 +20,7 @@ Run `aa-proxy-rs` unmodified on the Pi 5: the Pi runs its own Wi-Fi network, the
 2. Does wireless Android Auto from the phone run through it?
 3. How much current does the Pi draw from the Pioneer's 1.5 A port?
 
-Wi-Fi client mode on Starlink's network, MITM, and switching come after this test. During it, the phone has internet only if it has cell data.
+Wi-Fi client mode on Starlink's network, MITM, and switching come after this test. During it, the phone has internet only if it has cell data. Build steps: [`headunit-first-test.md`](headunit-first-test.md).
 
 ## 1. System Overview
 
