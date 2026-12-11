@@ -329,7 +329,7 @@ The intelligence layer reads config, not hardcoded assumptions. A 4Runner build 
 - [x] OBD integration for production: WiCAN Pro planned (WiFi, native MQTT, raw CAN via SocketCAN out of the box) for continuous monitoring; Autel kept for deep diagnostics. **Not purchased yet.**
 - [ ] Whether WiCAN Pro is still needed, now that OBDLink MX+'s STN1170 chip is confirmed to also support raw CAN monitoring (`ATMA` mode, ISO 11898): OBDLink MX+ has no native SocketCAN interface though, so getting its raw CAN data onto MQTT the way WiCAN Pro does out of the box would mean writing and running a custom Bluetooth-serial-to-SocketCAN bridge. Could be enough to defer or skip the WiCAN Pro purchase, or could be more trouble than it's worth for an always-on production feed — undecided.
 - [x] CAN bus access confirmed possible via either device for T1N reverse-engineering with SavvyCAN + DBC files: WiCAN Pro out of the box, or OBDLink MX+ with the custom bridge above
-- [ ] Primary screen size/location for visual resolution mode (drives the 1GB Pi's display setup) — the existing bedroom iPad mount is a candidate, not yet decided
+- [x] Primary screen for visual resolution mode: the existing Pioneer head unit in the cab, driven by the 1GB Pi 5 through an Android Auto bridge (decided 2026-12-11). See `proposed-headunit.md`
 - [ ] ESP32 node count and placement (zone-by-zone mapping TBD)
 - [ ] Door sensors (TBD) — side door (45×69"), rear door (64×73")
 
