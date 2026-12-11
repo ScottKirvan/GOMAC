@@ -2,6 +2,26 @@
 
 Hardware facts (Pioneer and Pi 5 specs, with manual page references) are in [`headunit-specs.md`](headunit-specs.md).
 
+## Decisions (navigator, 2026-12-11)
+
+- **The 1GB Pi 5 is GOMAC's display node**, the role planned for it in `gomac-project-overview.md`. Its screen is the existing Pioneer head unit, reached through this bridge, rather than a new display.
+- **Network:** the phone and the Pi join Starlink's Wi-Fi for Android Auto. Personal phones need Starlink for maps. `aa-proxy-rs` doesn't offer a Wi-Fi client mode, so this needs a custom change to `aa-proxy-rs`.
+- **No dedicated phone yet.** Android Auto runs from one of the travellers' own phones, as it does today. Section 4 describes a dedicated phone for later.
+- **Power:** the Pi runs from the Pioneer's USB port (1.5 A max) first, and its draw is measured during testing.
+- **MITM certificates:** obtained as described in section 3.
+- **Switching (first version):** only during a phone's Android Auto session. A custom Android app on the phone has a button that switches the dash to the Pi's screen. A dashboard app on the Pi's screen has a button that switches back to Android Auto. Neither app exists yet. Nothing shows from the Pi when no phone is connected.
+- **Phone calls are not part of this design.**
+
+### First test: does the Pi work?
+
+Run `aa-proxy-rs` unmodified on the Pi 5: the Pi runs its own Wi-Fi network, the phone joins it, and MITM is off. The test answers:
+
+1. Does the Pioneer accept the Pi 5 over USB as an Android Auto device?
+2. Does wireless Android Auto from the phone run through it?
+3. How much current does the Pi draw from the Pioneer's 1.5 A port?
+
+Wi-Fi client mode on Starlink's network, MITM, and switching come after this test. During it, the phone has internet only if it has cell data.
+
 ## 1. System Overview
 
 This layout pairs a **USB-connected Linux SBC bridge** (a 1GB Raspberry Pi 5 running [`aa-proxy-rs`](https://github.com/aa-proxy/aa-proxy-rs)) at the dash head unit with a **mounted Android appliance node** connected to the vehicle's **Starlink / local Wi-Fi LAN**.
@@ -36,7 +56,7 @@ An Android Auto head unit does not execute apps locally; it acts as a remote H.2
 2. **Multiplexed TLS Channels (`Google Automotive Link` / GAL)**: Over both USB (`AOAP` — Android Open Accessory Protocol) and Wi-Fi TCP, the wire protocol is a multiplexed Protocol Buffers stream inside a mutual-TLS tunnel:
    - **Channel 1 — Touch / Input Source (Head Unit → Phone)**: Multi-touch coordinates (`DOWN`, `MOVE`, `UP` `(x, y)`), steering-wheel controls, and hardware buttons.
    - **Channel 3 — Video Sink (Phone → Head Unit)**: H.264 frames (`800×480`, `1280×720`, `1920×1080`, or `2560×1440` — `1024×600` is not a native container size).
-   - **Audio Sinks (Phone → Head Unit)**: Separate streams for Media (music) and Guidance/TTS (navigation/assistant prompts with audio ducking). Phone-call audio does not use these channels (the Pioneer carries calls over Bluetooth HFP 1.7.2, see `headunit-specs.md`). **Phone calls are not part of this design** (navigator decision, 2026-12-11).
+   - **Audio Sinks (Phone → Head Unit)**: Separate streams for Media (music) and Guidance/TTS (navigation/assistant prompts with audio ducking). Phone-call audio does not use these channels (the Pioneer carries calls over Bluetooth HFP 1.7.2, see `headunit-specs.md`).
    - **Microphone Source (Head Unit → Phone)**: Raw PCM audio from the cab microphone.
    - **Sensor Channel (Head Unit → Phone)**: Headlight day/night state, driving/parking-brake status, etc.
 
