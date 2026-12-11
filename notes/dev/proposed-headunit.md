@@ -36,7 +36,7 @@ An Android Auto head unit does not execute apps locally; it acts as a remote H.2
 2. **Multiplexed TLS Channels (`Google Automotive Link` / GAL)**: Over both USB (`AOAP` — Android Open Accessory Protocol) and Wi-Fi TCP, the wire protocol is a multiplexed Protocol Buffers stream inside a mutual-TLS tunnel:
    - **Channel 1 — Touch / Input Source (Head Unit → Phone)**: Multi-touch coordinates (`DOWN`, `MOVE`, `UP` `(x, y)`), steering-wheel controls, and hardware buttons.
    - **Channel 3 — Video Sink (Phone → Head Unit)**: H.264 frames (`800×480`, `1280×720`, `1920×1080`, or `2560×1440` — `1024×600` is not a native container size).
-   - **Audio Sinks (Phone → Head Unit)**: Separate streams for Media (music) and Guidance/TTS (navigation/assistant prompts with audio ducking). Phone-call audio does not use these channels. The Pioneer carries calls over Bluetooth HFP 1.7.2 (see `headunit-specs.md`).
+   - **Audio Sinks (Phone → Head Unit)**: Separate streams for Media (music) and Guidance/TTS (navigation/assistant prompts with audio ducking). Phone-call audio does not use these channels (the Pioneer carries calls over Bluetooth HFP 1.7.2, see `headunit-specs.md`). **Phone calls are not part of this design** (navigator decision, 2026-12-11).
    - **Microphone Source (Head Unit → Phone)**: Raw PCM audio from the cab microphone.
    - **Sensor Channel (Head Unit → Phone)**: Headlight day/night state, driving/parking-brake status, etc.
 
