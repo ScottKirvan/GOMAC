@@ -11,7 +11,7 @@ The GOMAC Dashboard (`src/tools/gomtuu-dashboard/`) is a lightweight, read-only 
 ```mermaid
 flowchart LR
   subgraph TheFlea["TheFlea (Raspberry Pi 5)"]
-    Victron["victron-ble-monitor.py\n(1 min BLE scan)"]
+    Victron["victron-ble-monitor.py\n(continuous BLE scan)"]
     GPS["Phone GPS Bridge\n(via Home Assistant)"]
     Ping["ping-monitor\n(1 min RTT / success)"]
     Pandora["pianobar integration\n(Now Playing)"]
@@ -59,7 +59,7 @@ The server connects to `MQTT_HOST:MQTT_PORT` (default `127.0.0.1:1883`) using a 
 
 | Topic Filter | Producer on TheFlea | What the Server Updates |
 |---|---|---|
-| `victron-ble/#` | `victron-ble-monitor.py` (systemd timer, every 1 min) | Per-device readings (`victronState.ts`), `power` summary, 10s-bucketed 48h `powerHistory`, all-time `solarPeak`, and `energyFlows`. |
+| `victron-ble/#` | `victron-ble-monitor.py` (continuous; publishes on change, about once a second per device) | Per-device readings (`victronState.ts`), `power` summary, 10s-bucketed 48h `powerHistory`, all-time `solarPeak`, and `energyFlows`. |
 | `gomac/pandora/state/#` | `src/integrations/pianobar` telemetry adapter | `nowPlaying` state (title, artist, album, station, rating, song duration/played ms). |
 | `gps/phone/#` | Phone GPS → MQTT bridge (via Home Assistant) | `position` (`latitude`, `longitude`, `accuracy_m`, `altitude_m`, `speed_mps`, `course_deg`). |
 | `ping-monitor/#` | `ping-monitor` (minutely checks to `8.8.8.8`, `1.1.1.1`, gateway) | `connectivity` per-target status and an in-memory RTT / success history ring buffer. |
