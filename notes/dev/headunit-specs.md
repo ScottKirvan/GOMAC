@@ -84,7 +84,8 @@ The project overview and van specs list the unit as `DMH-WT3800NEX2561`. The man
 ### Firmware
 
 - Updates install from a USB storage device (OM "System firmware update").
-- Pioneer's published update instructions refer to updating when the installed version is below 1.54 ([manuals.plus copy](https://manuals.plus/m/88b69ef28e462e436773579151e662dd8975edf7ed6fde9229abf7d712d436ab)). **UNVERIFIED** for this unit: the installed version hasn't been read off the device.
+- **Latest published firmware: 2.00** (`DMH-WT3800NEX.avh`), described as "minor bug fixes". Source: Pioneer's [System Firmware Update Instructions](https://images.salsify.com/image/upload/s--UUPTNW0d--/vypqzmx58mfdiond0djo) (©2026), plus the matching [customer notice dated 2025-08-18](https://images.salsify.com/image/upload/s--kmBgj5xd--/kqhzulwqkrloe0ls0kug.pdf). Earlier releases were 1.52 and 1.54. Downloads are at <https://usa.pioneer/pages/support>.
+- Gomtuu's unit is believed to be on 2.00 (navigator, 2026-12-11). Check it on the unit under System Settings → [System Information] → [Firmware Information] (OM p. 90).
 
 ## Raspberry Pi 5, 1 GB (bridge node)
 
@@ -104,6 +105,7 @@ Source: Raspberry Pi white paper [RP-010033-WP, "H.264 encoding performance on R
 | Pioneer has no HDMI input | Confirmed. Video inputs are composite cameras only (QSG). |
 | USB supplies up to 1.5 A / 7.5 W | Confirmed (OM p. 121). |
 | Pi 5 encodes the local stream with x264 | Confirmed as the only option. The Pi 5 has no hardware encoder (RP white paper). |
-| Phone calls ride an Android Auto "Telephony" channel | The Pioneer handles calls over Bluetooth HFP (OM p. 122). |
+| Phone calls ride an Android Auto "Telephony" channel | The Pioneer handles calls over Bluetooth HFP (OM p. 122). Corrected in the proposal. |
+| Dashboard at `http://theflea:8091` | Port 8091 listens on 127.0.0.1 only and is served at `https://theflea.tail6388a4.ts.net:8091` (dashboard README). Corrected in the proposal. |
 | Bridge provides wireless Android Auto | The Pioneer also does wireless Android Auto natively, as its own access point (OM p. 61). |
 | Head unit's isolated 5 GHz hotspot | Confirmed. The native wireless mode is a head-unit access point on 5 GHz channels 149/151/155 (OM p. 29, 122). |
