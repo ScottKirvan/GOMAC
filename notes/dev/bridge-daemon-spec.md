@@ -96,10 +96,10 @@ role (local service ↔ MQTT) these conventions describe.
   established (`victron-ble/<mac>/<metric>`), which keeps HA sensor mapping
   trivial.
 - **Availability**: `gomac/<adapter>/availability` — birth/last-will (LWT).
-  Missing entirely from both `victron-ble-monitor.py` and
-  `pianobar-mpris-bridge.py` today — a real gap, since there's currently no
-  way to tell a bridge died vs. is just quiet. Every daemon gets one from
-  the start.
+  `victron-ble-monitor.py` now publishes per-device
+  `victron-ble/<mac>/availability`; `pianobar-mpris-bridge.py` still has
+  none, so there's no way to tell that bridge died vs. is just quiet.
+  Every daemon gets one from the start.
 - **HA discovery**: `homeassistant/<component>/<object_id>/config` — same
   mechanism already proven live by `victron-ble-monitor.py` (confirmed
   working against Mosquitto and HA's entity registry during this design
@@ -204,13 +204,15 @@ stage.
 
 ## Network Exposure
 
-**Current state (verified directly on TheFlea during this design
-session)**: Mosquitto's listener is bound to `127.0.0.1` only —
+**Current state (per theFlea-infra's `rootfs/etc/mosquitto/`, snapshot
+2026-11-28)**: Mosquitto's listener is bound to `127.0.0.1` only, and an
+ACL file is active —
 
 ```
 listener 1883 127.0.0.1
 allow_anonymous false
 password_file /etc/mosquitto/passwd
+acl_file /etc/mosquitto/acl
 ```
 
 Not reachable over LAN or Tailscale at all today. This is fine for
@@ -227,15 +229,17 @@ phone app needs both LAN (in-van) and Tailscale (away). **Not yet done** —
 a real prerequisite for the app-control half of this project, tracked here
 so it isn't silently assumed solved.
 
-**Per issue #23's ordering fix: this cannot happen before the ACL policy
-below is actually applied.** Widening the listener onto a broker with no
-real ACL (every authenticated user has full access to every topic today —
-verified directly, no `acl_file` line is active in TheFlea's Mosquitto
-config despite `/etc/mosquitto/aclfile.example` existing) would mean any
-device on the LAN/tailnet holding any one of the existing credentials
-could read or publish anything, not just its own daemon's topics.
+**Per issue #23's ordering fix: this cannot happen before the scoped ACL
+policy below is actually applied.** The ACL file active today gives every
+existing service account (`victron`, `homeassistant`, `mediaplayer`,
+`pianobar`, `ping-monitor`, `gomac-dashboard`, `starlink`) full read/write
+access to every topic. Only `gomac-tourguide` is scoped, read-only on
+specific telemetry prefixes. Widening the listener as things stand would
+still mean any device on the LAN/tailnet holding one of those service
+credentials could read or publish anything, not just its own daemon's
+topics.
 
-### ACL Policy (designed, not yet applied)
+### ACL Policy (designed; per-daemon scoping not yet applied)
 
 Real Mosquitto ACL file syntax, covering every identity that exists on
 the broker today plus the slot reserved for the future app credential —
@@ -273,10 +277,11 @@ most broadly-privileged client on the bus after each daemon itself, since
 it needs to discover and act on any current or future daemon's topics
 without this ACL file needing an edit every time a new daemon is added.
 
-**Not yet applied to TheFlea** — per the domain-separation model
-(`compute-hub-current-state.md`), activating this (and the listener
-widening above) is a system change for Scott's IT agent, not something a
-GOMAC session executes directly.
+**The per-daemon scoping above is not yet applied to TheFlea.** The live
+ACL file grants the service accounts full access (see Current state
+above). Per the domain-separation model (`compute-hub-current-state.md`),
+tightening it (and the listener widening above) is a system change for
+the TheFlea session, not something a GOMAC session executes directly.
 
 ## Repo Layout
 
@@ -316,8 +321,9 @@ part of this work.
 
 - [x] Exact Mosquitto ACL file format/granularity for the three identity
   tiers (daemon / HA / per-app) described above — designed, see Network
-  Exposure's "ACL Policy" section. Not yet applied to TheFlea (that's a
-  change-doc request for Scott's IT agent, per domain separation).
+  Exposure's "ACL Policy" section. TheFlea has an active ACL file, but
+  the per-daemon scoping isn't applied yet (that's a request for the
+  TheFlea session, per domain separation).
 - [ ] Whether/when `victron-ble-monitor.py` gets rewritten as a
   conventions-following daemon of its own, or stays a standalone script
   indefinitely — same "wait for real signal" discipline as the process

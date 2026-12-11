@@ -96,7 +96,7 @@ One role worth calling out here since it's product-facing: **Puka Shell Tour Gui
 
 **Permission model**: borrowed from BojuBot's **security modes** (readonly / standard / full) — a dial on how much GOMAC is actually allowed to *do*, not just query. Readonly: state queries only, no side effects. Standard: pre-approved safe automations (lights, AC, scenes). Full: reserved for anything riskier, decided case by case — this is the intended mechanism for gating something like CAN-bus writes if that's ever pursued (see Open Questions), rather than a blanket yes/no.
 
-**Remote access**: Tailscale is the planned route for secure remote access to Home Assistant from outside the van's local network, without opening ports.
+**Remote access**: Tailscale is the route for secure remote access to Home Assistant and GOMAC's services from outside the van's local network, without opening ports. It's running on TheFlea today.
 
 ## UX Model: Voice-First with Modal Escalation
 
@@ -264,7 +264,7 @@ The intelligence layer reads config, not hardcoded assumptions. A 4Runner build 
 - **OBDLink MX+** (owned) — initial/dev OBD scanner, supersedes earlier Vgate iCar Pro WiFi plan. Bluetooth (SPP/BLE), STN1170 chipset. Does standard OBD-II PID polling (request/response), **and** the chip also supports a raw CAN monitor mode (`ATMA`) — but with no native Linux SocketCAN interface, unlike WiCAN Pro; would need a custom serial-to-SocketCAN bridge to use that mode the same way. See Open Questions.
 - **WiCAN Pro** — **not owned.** A decided-on plan, not a purchase — nothing bought yet. WiFi, native MQTT, raw CAN via SocketCAN out of the box, built-in HA integration; always-on data feed to MQTT broker. Its role now overlaps with OBDLink MX+'s raw CAN capability above — see Open Questions.
 - GPS dongle — TBD, needed now that Starlink no longer provides GPS; a custom Android service may stand in during Phase 0 prototyping
-- Tailscale VPN (planned) — secure remote access to Home Assistant without port forwarding
+- Tailscale VPN (running on TheFlea as `theflea`) — secure remote access to Home Assistant, Cockpit and GOMAC's services without port forwarding
 - USB-A and USB-C outlets in cab, bedroom, galley
 
 **Displays**

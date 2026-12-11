@@ -71,114 +71,124 @@ happened.
   TheFlea at all, so their deploys still go through a person or the
   TheFlea session.
 
+
+## Where the system-level truth lives
+
+**[ScottKirvan/theFlea-infra](https://github.com/ScottKirvan/theFlea-infra)**
+(private) is a snapshot of TheFlea's own files: collectors, systemd units,
+firewall tables, the Wi-Fi access point, Mosquitto config and ACL, Home
+Assistant config, Cockpit pages. Its `notes/dev/rebuild-runbook.md`,
+`notes/dev/mqtt-contract.md` and `docs/guide/` describe how it all fits
+together. Its `tools/check-drift.sh` compares the snapshot with the live
+machine. This doc's sections below were brought in line with that repo on
+2026-12-11 (its snapshot is dated 2026-11-28). Where the two disagree,
+theFlea-infra wins, and the live machine wins over both.
+
 ## Hardware reality check
 
-- **8GB Pi 5 = TheFlea = the compute hub.** Confirmed 2026-08-07. This is
-  the box everything below runs on.
-- **1GB Pi 5 = the intended display/UI node.** Confirmed as the plan
-  2026-08-07. **Not yet provisioned at all** — no OS setup, no display
-  strategy implemented, just sitting as a bare board. Don't assume it's
-  reachable on the network or doing anything yet.
-- **Second USB WiFi adapter** (Edimax N150, RTL8188EU chipset) is
-  physically plugged into TheFlea and confirmed working at the driver
-  level (scans, sees networks). **Not configured for anything yet** — the
-  planned AP-mode local hub (`hostapd`, so other onboard systems can join
-  a network TheFlea broadcasts) has not been built. `hostapd` isn't even
-  installed.
+- **8GB Pi 5 = TheFlea = the compute hub.** Raspberry Pi OS Lite (Debian
+  13 trixie), headless.
+- **1GB Pi 5 = GOMAC's display node**, using the existing Pioneer head
+  unit as its screen through an Android Auto bridge (decided 2026-12-11,
+  see `proposed-headunit.md`). **Not yet provisioned at all**: no OS, no
+  bridge software, just a bare board.
+- **Wi-Fi radios**: the onboard radio (`brcmfmac`) carries both TheFlea's
+  internet uplink (`wlan0`) and the local access point (`ap0`, see below).
+  A second USB adapter (Edimax N150, `rtl8xxxu`) is plugged in, but under
+  Linux it supports only managed and monitor modes, no AP mode (issue #99).
+- **Bluetooth radios**: a USB Bluetooth dongle is used by the Victron
+  collector for BLE scanning; the onboard radio is left for audio (the JBL
+  GO 2 speaker).
+
+## The local Wi-Fi network ("TheFlea")
+
+- TheFlea always broadcasts **"TheFlea"** (`10.42.0.1/24`), a
+  NetworkManager hotspot profile (`TheFlea-AP`, 5 GHz, channel 161
+  configured) on a virtual `ap0` interface created by `wlan0-ap0.service`.
+  `hostapd` is masked and not used.
+- It's the van's network for onboard systems and the way in when TheFlea
+  has no uplink: a landing page at `http://10.42.0.1/` (`flea-portal`),
+  Cockpit at `https://10.42.0.1:9090` (with WiFi and Bluetooth pages), and
+  Home Assistant.
+- **Devices on it get no internet through TheFlea** (Docker's `FORWARD
+  DROP`). Its DNS answers phones' captive-portal checks with the landing
+  page, so phones show "Sign in to network".
+- **It shares the onboard radio with the uplink**, so it moves to whatever
+  channel the uplink joins and briefly drops its clients each time (issue
+  #99, open).
+- TheFlea's uplink is whichever network is picked in Cockpit's WiFi page:
+  Starlink, campground Wi-Fi, a phone hotspot. `net-watchdog` reconnects
+  after a long dropout.
 
 ## What's actually running on TheFlea right now
 
-- **Home Assistant** — `ghcr.io/home-assistant/home-assistant:stable`,
-  Docker Container mode (not HAOS, per the decision in
-  `gomac-project-overview.md`). Reachable at `http://<TheFlea-tailscale-ip>:8123`
-  from anywhere on the tailnet, or `http://<TheFlea-LAN-ip>:8123` when on
-  the same local network. Firewalled via nftables (an `fw_homeassistant`
-  table) to LAN + Tailscale ranges only — not exposed to the open
-  internet despite TheFlea having a public IPv6 address. **Set up outside
-  any agent-assisted session that has visibility into it** — nobody
-  currently has a written record of *how* it was configured beyond "it's
-  the stock container image." Mosquitto **is** running and feeding it
-  real data (see the Victron bullet below) — but no automations, no
-  dashboards built yet as far as anyone tracking this doc knows — check
-  the HA UI directly rather than assuming either way.
-- **Victron BLE telemetry → MQTT → Home Assistant is real and working.**
-  `victron-ble-monitor.py` (systemd timer, runs every minute) passively
-  scans BLE for Gomtuu's Victron gear (MPPT solar charger, Orion DC-DC
-  charger, AC charger — see `Gomtuu Van Specs.md`), and as of an
-  2026-08-16 update **publishes each reading to the local Mosquitto
-  broker** (`victron-ble/<mac>/<metric>` topics) with proper Home
-  Assistant MQTT-discovery config topics
-  (`homeassistant/sensor/victron_<mac>_<metric>/config`) — so HA
-  auto-creates the entities with no manual YAML. Confirmed live: **16
-  Victron sensor entities exist in HA's entity registry right now**
-  (`sensor.mppt_100_15_solar_charger_battery_voltage` and similar), and
-  Mosquitto's logs show the collector connecting and publishing every
-  minute. It also still writes the same data to
-  `/var/log/victron-ble/victron.csv` in parallel (long-format:
-  timestamp, device, metric, value) — that CSV isn't a rejected/orphaned
-  path, it's a still-live secondary consumer (feeds a daily ops email
-  unrelated to this project). **This closes the gap this doc's first
-  draft flagged as unresolved** — don't assume it's still open; verify
-  against `/usr/local/sbin/victron-ble-monitor.py` and Mosquitto's own
-  logs if this claim ever seems wrong later, the same way it was caught
-  wrong here.
-- **Connectivity telemetry** (`ping-monitor`) — minutely ping checks
-  (8.8.8.8, 1.1.1.1, default gateway), logged to
-  `/var/log/ping-monitor/ping.csv`. Useful if you need to reason about
-  whether TheFlea's own internet connectivity was up/down at a given
-  time — unrelated to Gomtuu's Starlink dish stats specifically (see
-  below).
-- **Starlink dish stats** — reachable live from TheFlea via the dish's
-  local gRPC API (`192.168.100.1:9200`, community library
-  `starlink-grpc-core` on PyPI) when TheFlea is on the Starlink-provided
-  WiFi. Not currently logged anywhere persistent — was only queried
-  ad hoc so far. **GPS is not obtainable this way**: Starlink removed
-  exact GPS from this API in May 2026, restricted to Priority-tier plans
-  only (verified directly against the API, not assumed) — matches what
-  `gomac-project-overview.md` already says; this was independently
-  re-confirmed via the live hardware, not just cited from the docs.
+Per theFlea-infra (`docs/guide/whats-running.md`, `notes/dev/mqtt-contract.md`):
+
+- **Mosquitto**: listener `127.0.0.1:1883` only, auth required, and an
+  **ACL file is active** (`/etc/mosquitto/acl`). Existing service accounts
+  (`victron`, `homeassistant`, `mediaplayer`, `pianobar`, `ping-monitor`,
+  `gomac-dashboard`, `starlink`) have full access; `gomac-tourguide` is
+  read-only on specific telemetry prefixes. Nothing off-box can reach the
+  broker yet.
+- **Victron BLE collector** (`victron-ble-monitor.service`, continuous):
+  publishes `victron-ble/<mac>/<metric>` on change, about once a second
+  per device, plus `availability`, `name` and `model`. Home Assistant gets
+  its own per-minute copy on `victron-ble-ha/<mac>/<metric>`, with
+  discovery under `homeassistant/sensor/victron_<mac>_<metric>/config`.
+  It also writes a per-minute CSV used by the daily email.
+- **Starlink collector** (`starlink-monitor.service`): publishes
+  `starlink/<metric>` (power every second, status every 5 seconds) and
+  `starlink/availability`, plus a per-minute `starlink-ha/` copy. It
+  reports offline unless TheFlea is on the Starlink router's Wi-Fi, since
+  the dish's API (`192.168.100.1:9200`) is only reachable there. **GPS is
+  not obtainable from the dish**: Starlink removed exact GPS from its local
+  API in May 2026.
+- **Connectivity** (`ping-monitor.timer`, minutely): pings 8.8.8.8,
+  1.1.1.1 and the gateway, and publishes `ping-monitor/<target>/rtt_ms` and
+  `/success`.
+- **Home Assistant** (Container, `homeassistant.service`, `--network=host`):
+  reachable on port 8123 from LAN ranges and Tailscale only (nftables
+  `fw_homeassistant`). Its automations include `publish_phone_gps_mqtt`,
+  which publishes `gps/phone/*` (retained) from the Companion app's
+  `device_tracker.pixel_6_pro`. That's the GPS source for the dashboard and
+  the tour guide. HA's own Bluetooth integration is left disabled.
+- **Audio**: Pandora via `gomac-pianobar.service` (GOMAC's daemon, user
+  unit) plus `pianobar-mpris-bridge` and the older ad hoc
+  `mediaplayer-mqtt-bridge`; Music Assistant (Docker) with
+  `ma-local-audio`. Both play to the JBL GO 2 over Bluetooth, and
+  `bt-autoconnect` reconnects it.
+- **GOMAC services**: `gomac-dashboard.service` (ports 8090/8091, Funnel
+  and Serve) and `gomac-tourguide.service` (port 8092, Serve only).
+- **Tailscale** (`theflea.tail6388a4.ts.net`), Cockpit, fail2ban,
+  per-port nftables tables, and unattended upgrades with a daily email and
+  a separate firmware alert.
 
 ## What's explicitly NOT running yet
 
-Don't assume any of these exist without checking:
 - ESP32 mesh nodes (none built, no firmware written)
-- The GOMAC hub service itself (the Claude-Code-CLI-wrapped daemon
-  described in `gomac-hub-spec.md`) — zero application code exists for
-  this yet, anywhere
+- The core GOMAC hub (the Claude-Code-CLI-wrapped daemon in
+  `gomac-hub-spec.md`). Only Hub Phase A, the tour guide, exists.
 - Whisper / any voice pipeline
-- Any Home Assistant automations (as far as anyone tracking this doc
-  knows — verify directly in the HA UI)
-- Victron GX hardware or VenusOS (still not owned — see
-  `gomac-project-overview.md`'s Existing Hardware section)
-- Anything on the 1GB display Pi
-- The AP-mode local WiFi hub
+- Victron GX hardware or VenusOS (still not owned)
+- Anything on the 1GB Pi
+- Off-box access to Mosquitto (LAN or Tailscale)
 
 ## How to connect and see things yourself
 
-- **Network**: TheFlea is reachable over Tailscale (ask Scott to add
-  your agent/machine to the tailnet if it isn't already — this project
-  deliberately avoids exposing anything to the open internet, see the
-  Technical Constraints / "degrade gracefully offline" principle in
-  `gomac-project-overview.md`). Once on the tailnet, `ping theflea` or
-  ask Scott for its current Tailscale IP.
-- **Home Assistant API**: needs a long-lived access token generated from
-  the HA UI (Profile → Security → Long-Lived Access Tokens) — ask Scott
-  for one or generate your own once you have UI access; none is recorded
-  in this repo on purpose.
-- **SSH to TheFlea**: ask Scott directly for access — not something to
-  assume or that's documented here.
-- **Victron/ping CSVs**: plain files at the paths above, readable once
-  you have any shell access to TheFlea.
-- **This repo's own conventions** (branching, no AI attribution in
-  commits, etc.) are in the root `CLAUDE.md` — read that before making
-  any changes here, it applies regardless of which agent/tool you are.
+- **Network**: over Tailscale TheFlea is `theflea` (Cockpit
+  `https://theflea:9090`, Home Assistant `http://theflea:8123`). In the
+  van, join the "TheFlea" Wi-Fi and use `10.42.0.1`. Ask Scott to add your
+  machine to the tailnet if needed.
+- **Home Assistant API**: needs a long-lived access token from the HA UI
+  (Profile → Security → Long-Lived Access Tokens). None is recorded in
+  this repo on purpose.
+- **SSH to TheFlea**: ask Scott directly.
+- **This repo's own conventions** are in the root `CLAUDE.md`.
 
 ## Open items worth knowing about before you go build something
 
+- Issue #99: the local access point drops its clients on every uplink
+  channel change, until it moves to an AP-capable USB adapter.
 - The one-box-vs-two-box question (does TheFlea end up running
-  *everything*, or does real load eventually force splitting roles
-  across the two Pis) isn't fully settled by usage yet — it's only
-  settled on paper.
-- The freed-up 1GB Pi has had zero setup work done on it — if display/UI
-  work is the next priority, that's a from-scratch effort, not a
-  "finish what's there" one.
+  everything, or does load force splitting roles across the two Pis)
+  isn't settled by usage yet.
