@@ -1,5 +1,7 @@
 # Proposed Head Unit & Co-Pilot Architecture
 
+Hardware facts (Pioneer and Pi 5 specs, with manual page references) are in [`headunit-specs.md`](headunit-specs.md).
+
 ## 1. System Overview
 
 This layout pairs a **USB-connected Linux SBC bridge** (a 1GB Raspberry Pi 5 running [`aa-proxy-rs`](https://github.com/aa-proxy/aa-proxy-rs)) at the dash head unit with a **mounted Android appliance node** connected to the vehicle's **Starlink / local Wi-Fi LAN**.
@@ -21,7 +23,7 @@ flowchart BT
 
 1. **Vehicle Wi-Fi LAN (Starlink)**: Provides the shared local network and internet uplink for both the Android node and the Raspberry Pi bridge.
 2. **Dedicated Android Node ↔ Vehicle Wi-Fi**: Remains on the vehicle Wi-Fi LAN continuously for internet access, Tailscale connectivity, and MQTT telemetry publishing (`gps/phone/#`, `gomac/phone/state/#`). Because it does not join the head unit's isolated 5 GHz Wi-Fi hotspot, it never loses internet access when cellular coverage drops.
-3. **1GB Raspberry Pi 5 ↔ Head Unit (USB OTG)**: Connects to the Pioneer DMH-WT3800NEX (9-inch `1024×600` capacitive touchscreen, no HDMI input) via USB-C in peripheral/gadget mode. The head unit's USB port supplies power (up to 1.5A / 7.5W vs. the Pi's ~2.5–3.5W bridge draw), so the bridge powers on and off with the dash.
+3. **1GB Raspberry Pi 5 ↔ Head Unit (USB OTG)**: Connects to the Pioneer DMH-WT3800NEX (9-inch `1024×600` capacitive touchscreen, no HDMI input) via USB-C in peripheral/gadget mode. The head unit's USB port supplies power (max 1.5 A / 7.5 W per Pioneer's spec; the Pi's bridge draw of ~2.5–3.5 W is UNVERIFIED and rises when the Pi encodes video in software, since the Pi 5 has no hardware H.264 encoder), so the bridge powers on and off with the dash.
 4. **Android Node ↔ 1GB Raspberry Pi 5 (over Vehicle Wi-Fi)**: On boot, `aa-proxy-rs` completes the Bluetooth bootstrap with the Android node and directs it (in client/station mode) to stream its Android Auto TCP projection session over the existing vehicle Wi-Fi LAN. The Pi pipes H.264 video and audio into the head unit over USB and returns capacitive touch, microphone audio, and hardware button events to the Android node.
 
 ---
@@ -34,7 +36,7 @@ An Android Auto head unit does not execute apps locally; it acts as a remote H.2
 2. **Multiplexed TLS Channels (`Google Automotive Link` / GAL)**: Over both USB (`AOAP` — Android Open Accessory Protocol) and Wi-Fi TCP, the wire protocol is a multiplexed Protocol Buffers stream inside a mutual-TLS tunnel:
    - **Channel 1 — Touch / Input Source (Head Unit → Phone)**: Multi-touch coordinates (`DOWN`, `MOVE`, `UP` `(x, y)`), steering-wheel controls, and hardware buttons.
    - **Channel 3 — Video Sink (Phone → Head Unit)**: H.264 frames (`800×480`, `1280×720`, `1920×1080`, or `2560×1440` — `1024×600` is not a native container size).
-   - **Channel 4+ — Audio Sinks (Phone → Head Unit)**: Three separate streams — Media (music), Guidance/TTS (navigation/assistant prompts with audio ducking), and Telephony.
+   - **Audio Sinks (Phone → Head Unit)**: Separate streams for Media (music) and Guidance/TTS (navigation/assistant prompts with audio ducking). Phone-call audio does not use these channels. The Pioneer carries calls over Bluetooth HFP 1.7.2 (see `headunit-specs.md`).
    - **Microphone Source (Head Unit → Phone)**: Raw PCM audio from the cab microphone.
    - **Sensor Channel (Head Unit → Phone)**: Headlight day/night state, driving/parking-brake status, etc.
 
@@ -117,7 +119,7 @@ Because the dedicated Android phone connects to the bridge over Wi-Fi rather tha
 2. **Tier 2 — Unlocked Custom Surface (`CarActivity` + Developer Mode "Unknown Sources")**:
    - Enabling **Developer Settings → Unknown Sources** in Android Auto allows sideloaded apps built against `com.google.android.gms.car` (`CarActivity`) to draw a raw Android `Window` / `Surface` on the head unit without phone root:
      - Renders **any custom Android UI** (`View`, `Canvas`, `Jetpack Compose`, OpenGL) or a **full Chromium `WebView`** (WebSockets, SVG, Canvas, JS) with capacitive multi-touch and an in-window soft keyboard.
-     - Supports open-source `CarActivity` wrappers like **Fermata Auto** to display GOMAC's live dashboard (`http://theflea:8091`) or an interactive `bash` terminal (via `ttyd` / `xterm.js`), as well as GOMAC's own Kotlin app.
+     - Supports open-source `CarActivity` wrappers like **Fermata Auto** to display GOMAC's live dashboard (`https://theflea.tail6388a4.ts.net:8091`, tailnet only via Tailscale Serve) or an interactive `bash` terminal (via `ttyd` / `xterm.js`), as well as GOMAC's own Kotlin app.
    - **Remaining `CarActivity` differences vs. native phone screen**:
      1. **Android Auto Taskbar (~10% of screen)**: The outer dock rail remains visible along one edge (providing one-tap switching to Google Maps/Waze, slimmed down via the DPI override; the Pi's direct H.264 stream is used when 100% edge-to-edge fullscreen is needed).
      2. **Unmodified Third-Party APKs**: Only apps compiled with `CarActivity` (or web apps inside a `CarActivity` `WebView`) render directly without root screen-mirroring (`Screen2Auto`).
@@ -162,6 +164,6 @@ The bridge architecture degrades gracefully across all three connectivity failur
 2. **Starlink Powered Off to Save Battery ("Skynet" Switch Off)**:
    - Turning off the Starlink router removes its Wi-Fi SSID from the van. Two complementary fallback mechanisms keep the bridge and onboard network running:
      - **Bridge Automatic AP Fallback (`aa-proxy-rs` Hotspot Mode)**: If `wpa_supplicant` on the 1GB Pi 5 does not detect the Starlink Wi-Fi network on boot (or loses the association when Starlink is switched off), the Pi automatically brings up its own local 5 GHz Wi-Fi access point (`hostapd`). During the Bluetooth handshake, `aa-proxy-rs` hands those local AP credentials to the phone, which connects directly to the Pi and uses cellular data or offline maps while keeping full Android Auto projection.
-     - **Compute Hub Always-On Local Van AP (TheFlea)**: Once TheFlea's secondary USB Wi-Fi interface (`hostapd` AP mode, see `compute-hub-current-state.md`) is active, the van has a permanent, low-power local Wi-Fi LAN independent of Starlink power state — allowing TheFlea, the 1GB Pi 5 bridge, and the dedicated Android node to communicate over local MQTT and stream Android Auto even with Starlink powered down.
+     - **Compute Hub Always-On Local Van AP (TheFlea)**: Not built yet (`compute-hub-current-state.md`). Once TheFlea's secondary USB Wi-Fi interface (`hostapd` AP mode) is active, the van has a permanent, low-power local Wi-Fi LAN independent of Starlink power state — allowing TheFlea, the 1GB Pi 5 bridge, and the dedicated Android node to communicate over local MQTT and stream Android Auto even with Starlink powered down.
 3. **Dedicated Phone Offline or Powered Down**:
    - Any personal Android phone in the van can pair to the 1GB Pi 5 bridge as a drop-in Android Auto source, or the 1GB Pi 5 can drive the Pioneer display standalone via its direct H.264 stream.

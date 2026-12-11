@@ -259,7 +259,7 @@ The intelligence layer reads config, not hardcoded assumptions. A 4Runner build 
 **Connectivity / Data**
 - Starlink (wired, installed) — bandwidth-heavy tasks; **no longer a GPS source** — Starlink removed GPS from its local API in May 2026
 - Multi-carrier cell (TBD) — low-latency API calls; fallback hierarchy TBD
-- Pioneer DMH-WT3800NEX2561 head unit (CarPlay, Android Auto; backup cam not installed)
+- Pioneer DMH-WT3800NEX2561 head unit (CarPlay, Android Auto wired + wireless; 1024×600; firmware believed 2.00, the latest Pioneer has published; backup cam not installed). Specs: `headunit-specs.md`
 - Autel Bluetooth OBD-II scanner (deep diagnostics, T1N proprietary codes — keep)
 - **OBDLink MX+** (owned) — initial/dev OBD scanner, supersedes earlier Vgate iCar Pro WiFi plan. Bluetooth (SPP/BLE), STN1170 chipset. Does standard OBD-II PID polling (request/response), **and** the chip also supports a raw CAN monitor mode (`ATMA`) — but with no native Linux SocketCAN interface, unlike WiCAN Pro; would need a custom serial-to-SocketCAN bridge to use that mode the same way. See Open Questions.
 - **WiCAN Pro** — **not owned.** A decided-on plan, not a purchase — nothing bought yet. WiFi, native MQTT, raw CAN via SocketCAN out of the box, built-in HA integration; always-on data feed to MQTT broker. Its role now overlaps with OBDLink MX+'s raw CAN capability above — see Open Questions.
