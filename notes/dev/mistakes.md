@@ -336,3 +336,47 @@ day on the same theme of acting without the navigator's OK.
 4. **Visual changes get a preview before they ship.** The driver shows a
    rendered preview and gets the navigator's OK before pushing to `main`,
    giving the file's path on the machine when files can't be attached.
+
+## 2026-12-11 — Skimmed the documentation during a design review
+
+**What happened:** The navigator asked for a review of the whole GOMAC
+project, to make sure the head unit design didn't break other designs. The
+driver read two docs in full (`gomac-project-overview.md` and
+`compute-hub-current-state.md`). For everything else it ran keyword
+searches across the other design docs, the architecture diagram, and the
+tour guide specs, and read only the matching lines. It didn't check the
+issues, the source READMEs, or the docs site. It then reported its findings
+as a complete review. Things it got wrong as a result:
+
+- It stated that TheFlea's local Wi-Fi network wasn't built. It said so in
+  chat, wrote "Not built yet" into `proposed-headunit.md`, and pushed that
+  to PR #164. The network has existed since at least 2026-11-26 (issue
+  #99). The one doc it relied on warns that it drifts and must be checked
+  against the live machine.
+- It argued from that claim that the Edimax adapter couldn't carry wireless
+  Android Auto. The Edimax isn't the access point at all.
+- It said the 1 GB Pi "already has a job". That role is an unbuilt plan,
+  older than the head unit proposal.
+
+The navigator had to ask whether main was up to date and say "do not skim -
+read every word". Only after that did the driver read everything. That
+turned up issue #99, the pianobar audio path, and the theFlea-infra facts,
+all of which change the review.
+
+**Why it's a real mistake:** the task was to find conflicts across
+documents. A keyword search only finds the conflicts the driver already
+expects, so a skimmed review can't do that job. Reporting it as complete
+presented guesses as findings. That breaks rule 12, which says anything not
+verified must be labeled UNVERIFIED. The driver then wrote one of those
+guesses into a design doc.
+
+**Cost:** a review the navigator couldn't trust, a wrong correction pushed
+to an open PR, and a second full pass that should have been the first.
+
+**What changes:** a review, audit, or "check everything" request means
+reading every relevant document in full. That includes the issues and
+related repos such as theFlea-infra, before reporting anything. Searching is
+for locating things, never a substitute for reading. If a full read isn't
+done, the report says exactly what was and wasn't read. Claims about what
+exists on TheFlea are checked against theFlea-infra and the issues, or
+labeled UNVERIFIED.
