@@ -97,13 +97,63 @@ function clockLabel(ms) {
   return new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
+const SUN_SAMPLE_STEPS = 120;
+
 /**
- * Solar power (W, left scale) and energy banked into the battery since the
- * window start (Wh, right scale, charging only) across the chart window.
+ * Builds the background SVG path/polygon for the day's sun inclination (0..90 deg)
+ * across [t0, t1], anchored to 0 deg at sunrise/sunset.
+ */
+function buildSunOverlaySvg(t0, t1, xFor, position) {
+  const lat = position?.latitude;
+  const lon = position?.longitude;
+  if (lat === undefined || lon === undefined || !Number.isFinite(lat) || !Number.isFinite(lon)) {
+    return "";
+  }
+
+  const yForSun = (deg) => CHART_BOTTOM - (Math.max(0, Math.min(90, deg)) / 90) * (CHART_BOTTOM - CHART_TOP);
+  const samples = [];
+  for (let i = 0; i <= SUN_SAMPLE_STEPS; i++) {
+    const t = t0 + ((t1 - t0) * i) / SUN_SAMPLE_STEPS;
+    const pos = calculateSolarPosition(lat, lon, t);
+    if (!pos) return "";
+    samples.push({ t, deg: pos.altitude });
+  }
+
+  const pts = [];
+  for (let i = 0; i < samples.length; i++) {
+    const cur = samples[i];
+    const prev = i > 0 ? samples[i - 1] : undefined;
+    if (prev && ((prev.deg <= 0 && cur.deg > 0) || (prev.deg > 0 && cur.deg <= 0))) {
+      const frac = -prev.deg / (cur.deg - prev.deg);
+      pts.push({ t: prev.t + (cur.t - prev.t) * frac, deg: 0 });
+    }
+    if (cur.deg > 0) {
+      pts.push({ t: cur.t, deg: Math.min(90, cur.deg) });
+    }
+  }
+
+  if (pts.length < 2) return "";
+
+  const linePts = pts.map((p) => `${xFor(p.t).toFixed(1)},${yForSun(p.deg).toFixed(1)}`).join(" ");
+  const firstX = xFor(pts[0].t).toFixed(1);
+  const lastX = xFor(pts[pts.length - 1].t).toFixed(1);
+
+  return `
+    <polygon class="chart-sun-area" points="${linePts} ${lastX},${CHART_BOTTOM} ${firstX},${CHART_BOTTOM}" />
+    <polyline class="chart-sun-line" points="${linePts}" fill="none" />
+    <text class="chart-axis-label chart-axis-sun" x="${CHART_LEFT + 4}" y="${CHART_TOP + 10}" text-anchor="start">90°</text>
+    <text class="chart-axis-label chart-axis-sun" x="${CHART_LEFT + 4}" y="${CHART_BOTTOM - 5}" text-anchor="start">0°</text>
+  `;
+}
+
+/**
+ * Solar power (W, left scale), energy banked into the battery since the
+ * window start (Wh, right scale, charging only), and optional GPS-adjusted
+ * sun inclination (0-90 deg background overlay) across the chart window.
  * `chart` is the snapshot's { start, end, samples }; `nowMs` is the server
  * time, used to label the right edge "now" while the window is growing.
  */
-export function buildChartSvg(chart, solarPeakW, nowMs) {
+export function buildChartSvg(chart, solarPeakW, nowMs, position) {
   const pts = chart.samples.filter((s) => s.solarPower !== undefined || s.chargedWh !== undefined);
   if (pts.length < 2) return undefined;
 
@@ -136,6 +186,7 @@ export function buildChartSvg(chart, solarPeakW, nowMs) {
   );
 
   const growing = nowMs !== undefined && chart.end >= nowMs - 60_000;
+  const sunOverlay = buildSunOverlaySvg(t0, t1, xFor, position);
   const solarArea = solarLine
     ? `<polygon points="${solarLine} ${xFor(lastSolar.t).toFixed(1)},${CHART_BOTTOM} ${xFor(solarPts[0].t).toFixed(1)},${CHART_BOTTOM}" fill="url(#solarChartGrad)" />`
     : "";
@@ -153,6 +204,7 @@ export function buildChartSvg(chart, solarPeakW, nowMs) {
       <text class="chart-axis-label chart-axis-banked" x="${CHART_RIGHT}" y="${CHART_TOP - 2}" text-anchor="end">${energyLabel(bankedMax)}</text>
       <line class="chart-baseline" x1="${CHART_LEFT}" y1="${CHART_BOTTOM}" x2="${CHART_RIGHT}" y2="${CHART_BOTTOM}" />
       <text class="chart-axis-label" x="34" y="${CHART_BOTTOM + 3}" text-anchor="end">0</text>
+      ${sunOverlay}
       ${solarArea}
       ${solarLine ? `<polyline points="${solarLine}" fill="none" stroke="var(--solar)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />` : ""}
       ${lastSolar ? `<circle cx="${xFor(lastSolar.t).toFixed(1)}" cy="${yForSolar(lastSolar.solarPower).toFixed(1)}" r="4" fill="var(--solar)" /><text class="chart-endlabel" x="${(xFor(lastSolar.t) + 6).toFixed(1)}" y="${solarLabelY.toFixed(1)}" fill="var(--solar)">${Math.round(lastSolar.solarPower)}W</text>` : ""}

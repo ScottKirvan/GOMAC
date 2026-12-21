@@ -164,6 +164,31 @@ describe("buildChartSvg", () => {
     const finished = buildChartSvg(chart([{ t: start, solarPower: 1 }, { t: start + minute, solarPower: 2 }]), 238, start + 600 * minute)!;
     expect(finished).not.toMatch(/>now<\/text>/);
   });
+
+  it("overlays GPS-adjusted sun inclination (0-90 deg) in the background when position is known", () => {
+    // 2026-06-21 daylight in San Francisco (~05:45 to 20:35 local PDT = 12:45Z to 03:35Z next day)
+    const dayStart = Date.parse("2026-06-21T12:00:00Z");
+    const dayEnd = Date.parse("2026-06-22T04:00:00Z");
+    const dayChart = {
+      start: dayStart,
+      end: dayEnd,
+      samples: [
+        { t: dayStart + 60 * minute, solarPower: 50, chargedWh: 20 },
+        { t: dayStart + 480 * minute, solarPower: 220, chargedWh: 500 },
+      ],
+    };
+
+    const withoutPos = buildChartSvg(dayChart, 250, dayEnd)!;
+    expect(withoutPos).not.toContain("chart-sun-area");
+
+    const withPos = buildChartSvg(dayChart, 250, dayEnd, { latitude: 37.77, longitude: -122.42 })!;
+    expect(withPos).toContain("chart-sun-area");
+    expect(withPos).toContain("chart-sun-line");
+    expect(withPos).toContain(">90°</text>");
+    expect(withPos).toContain(">0°</text>");
+    // Background overlay is rendered before the solar power area
+    expect(withPos.indexOf("chart-sun-area")).toBeLessThan(withPos.indexOf("url(#solarChartGrad)"));
+  });
 });
 
 describe("googleMapsUrl", () => {

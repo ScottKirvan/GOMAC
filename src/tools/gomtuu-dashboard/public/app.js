@@ -370,7 +370,7 @@ function setLiveTargets(values) {
   }
 }
 
-function renderChart(victron, serverTime) {
+function renderChart(victron, serverTime, position) {
   // A server from before the daylight window sends a one-hour `history` instead of `chart`.
   const chart = victron.chart ?? {
     start: victron.history?.[0]?.t ?? serverTime,
@@ -378,7 +378,7 @@ function renderChart(victron, serverTime) {
     samples: victron.history ?? [],
   };
   const el = document.getElementById("powerChart");
-  const svg = buildChartSvg(chart, victron.solarPeak?.watts, serverTime);
+  const svg = buildChartSvg(chart, victron.solarPeak?.watts, serverTime, position);
   el.innerHTML = svg ?? `<div class="chart-empty">collecting data — check back once a few readings have come in</div>`;
   const span = (ms) => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   document.getElementById("historyMeta").textContent = `${span(chart.start)} – ${chart.end >= serverTime - 60_000 ? "now" : span(chart.end)}`;
@@ -696,7 +696,7 @@ function render(snapshot, { fromCache = false } = {}) {
     setLiveTargets({ current: power.current, voltage: power.voltage, ...flows, speedMps: snapshot.position.speedMps, courseDeg: snapshot.position.courseDeg });
   }
   renderPowerGauge(snapshot.victron.power, snapshot.victron.chart);
-  renderChart(snapshot.victron, snapshot.serverTime);
+  renderChart(snapshot.victron, snapshot.serverTime, live.lastSnapshotPosition);
   renderSensorTables(snapshot.victron.devices);
   renderNowPlaying(snapshot.nowPlaying);
   renderConnectivity(snapshot.connectivity, snapshot.victron?.flows, snapshot.serverTime, snapshot.starlink, network === "public" || snapshot.position?.coarse === true);
